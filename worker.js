@@ -1,6 +1,6 @@
 /* Recognition thread. Several run side by side, one picture each. */
 "use strict";
-importScripts("circles.js", "recogniser.js", "recogniser_hand.js");
+importScripts("circles.js", "recogniser.js", "ends_model.js", "ends_net.js", "recogniser_hand.js");
 
 /* One entry per way of looking at the skewers.
  * hand: a bundle held in the hand, ends towards the phone. This is what the app uses.

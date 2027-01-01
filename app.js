@@ -272,12 +272,11 @@ $("sheet").onclick = (e) => { if (e.target === $("sheet")) $("sheet").hidden = t
 $("unsure").onclick = () => choose(current.sticks.find((s) => s.cls === "?"), null, true);
 $("next").onclick = $("again").onclick = backToCamera;
 
-/** Saves the untouched picture to the phone's Download folder, with the confirmed
- *  counts in the name (the naming the test photos use). */
+/** Saves the untouched picture to the phone's Download folder, with the counts in the
+ *  name (the naming the test photos use); q = number of "?" nobody has settled yet. */
 $("save").onclick = () => {
   const n = (c) => current.sticks.filter((s) => s.cls === c).length;
-  if (n("?")) return toast("先确认完「?」，再存照片");
-  savePicture(current.picture, `b${n("b")}_r${n("r")}_k${n("k")}_n${n("n")}`);
+  savePicture(current.picture, `b${n("b")}_r${n("r")}_k${n("k")}_n${n("n")}${n("?") ? `_q${n("?")}` : ""}`);
 };
 async function savePicture(picture, name) {
   const cv = new OffscreenCanvas(picture.width, picture.height);

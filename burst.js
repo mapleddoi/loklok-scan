@@ -21,6 +21,7 @@
   const SEEN = 0.4;           // seen in fewer shots than this: ignore
   const NEAR_VOTE = 0.5;      // a near miss of the recogniser counts as half a vote
   const BESIDE_MM = 4.5;      // a skewer's own painted or bare side starts this close to its end
+  const TWO_MM = 1.3;         // the recogniser for bundles in the hand tells two ends apart from here on
   const FREE = { apart: 2.2, beside: 2.2 };   // held in the hand, ends at different heights can cover each other a little
 
   const median = (v) => { const s = [...v].sort((a, b) => a - b), n = s.length; return n ? (s[(n - 1) >> 1] + s[n >> 1]) / 2 : 0; };
@@ -97,7 +98,7 @@
       return {
         x: here ? here.px.x : top.s.disc.cx + t.x * mm, y: here ? here.px.y : top.s.disc.cy + t.y * mm,
         r: here ? here.px.r : t.r * mm, cls: sure ? cls : "?", guess: sure ? cls : hints[g] ? g : null,
-        votes: votes[cls], seen: t.obs.length, mx: t.x, my: t.y,
+        votes: votes[cls], seen: t.obs.length, mx: t.x, my: t.y, shots: t.obs.map((o) => o.shot),
       };
     }).filter((t) => t.seen / n >= (t.votes || t.guess === "k" || t.guess === "b" ? SEEN : SURE));
 
@@ -107,6 +108,8 @@
     for (const t of list) {
       const twin = keep.some((k) => {
         const d = Math.hypot(k.mx - t.mx, k.my - t.my);
+        // side by side in most shots: really two, one half behind the other
+        if (free && d > TWO_MM && t.shots.filter((i) => k.shots.includes(i)).length >= SURE * n) return false;
         return d < apart || (d < beside && !t.votes && t.guess === k.guess);
       });
       if (!twin) keep.push(t);
@@ -118,7 +121,7 @@
     // stop early only when nothing is open: not even one hint of a skewer that was left out
     const agreed = list.every((t) => t.cls !== "?" && t.votes === n)
       && tracks.every((t) => t.obs.length > 1 || t.obs[0].cls === "?" && "nr".includes(t.obs[0].guess));
-    return { ok: true, best: top.i, used: n, agreed, sticks: list.map(({ mx, my, ...t }) => t) };
+    return { ok: true, best: top.i, used: n, agreed, sticks: list.map(({ mx, my, shots: _, ...t }) => t) };
   }
 
   /** True when more shots would not add anything. */
