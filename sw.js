@@ -5,25 +5,26 @@
  * checked against its SHA-256. The old version keeps running until the page says
  * "switch" (updates.js), and also stays when a download fails or is damaged. */
 "use strict";
-const VERSION = "1.0.0";
+const VERSION = "1.1.0";
 const FILES = {
-  "app.js": "3e5b061c942e0aa254f9cc5dc2aba6917354836e1f571a1f86047e7fe44d0a6a",
-  "burst.js": "faa87c6a50ace4dced0f0db5d678f04e6ca05cdcb88f8a838bb56259e6160611",
-  "camera.js": "702c9e23de72641e4ad145bbcf0210bb73504a57390334977376683b28f266ca",
+  "app.js": "20e0cff01974fa674bd08d3d980d04487cea162ba46e74766e1de0e20823d8f9",
+  "burst.js": "86b55ed658e2f8c9de11cbc6d2f8399880b83a3416dcb1fb664f9c7bbfd49427",
+  "camera.js": "7d9fbf5696737f750bc1a7bdfc8f2f9b75d7467e0c6ee7f704b1c885df0a3167",
   "circles.js": "073031df202515cc26361436f5ba49074831e58a3ad24c10a67f0e8243cd3e0f",
   "icons/icon-192.png": "bdd1417ef5caee5d51f1e5c8b2af8f2c7ee2f418bd0ef907b701c7c1a72d54fa",
   "icons/icon-512.png": "b7f26223553b93474e76a46bee03268a65cdd3aebc17a60ab5faec12dff1904d",
   "icons/maskable-512.png": "61bf62ea79c5fead380dd664f9815752b2dbb191b875049e64e87b95e602921b",
   "index.html": "e7e016437bce61bc463559393c34ff9f3bfc62796a9a9c990fd42e89b6de64ab",
   "manifest.webmanifest": "9b47956ef2553b13e5ee4f90ed7fb812b71fda104ec6ba143e1e6a73070609da",
-  "recogniser.js": "c7fae57387d059add66df5e55eff3df28651d70f8837c0043d79551529f6e8e5",
-  "scanner.js": "bea992fdc545f04a5d36ce560e93f4840a9f63dd49731f8e4318d57d4641d417",
-  "style.css": "48af028b78c17a3980abbed6330f22de0876999e35cdc65ce686dd790f9e7d4b",
+  "recogniser.js": "4204eeb7d7772e2ad57f40f12e2031f03b8ea7fa2f81484cc3b4e528e73f3be7",
+  "recogniser_hand.js": "6fe4c39e398e8c232c968dcb57756212b6b5981ac1dede04de0f678e36589e4f",
+  "scanner.js": "7ba052a4c8ad26eb3d2ec43ad45af3e97e514e0fb2c3a89695580c8454858816",
+  "style.css": "4a56269dcbc0c94cfeec8f2f06e9da399808c54e4846db26f16fde0e2898bde0",
   "updates.js": "8d55a5dcf03e101cd05ce66da8eeb6652a5c4d7ee9302dbe6cad17ff2ea152c8",
   "vendor/opencv.js": "e6b90a03c5c7fe2a8f2afec574d7453b985576ed16a3587d0af17d5712197771",
   "vendor/opencv.wasm": "8e7b0a2f1fa7e2c319b249ccc121a69bf0cd5e415b7927abca0e961ccd5f4000",
-  "version.js": "10315a60f526ae8c07ac4a0a8deb17e8cda5ef627d54b50a65437622c3df62e0",
-  "worker.js": "39cb8d2bd058935ed129d12800da3fd3ba54aab3f1ec85cedfb86871cc460ce2"
+  "version.js": "6c14fd19343e879fc58f188dc4e49e11a316e5f7dcf89c7bdc95cce7a5ad83c0",
+  "worker.js": "a25ce5101347df3c1b21f91fd9b1938c40e92aa3a2490edc04f1dafda7efa4c5"
 };
 
 const CACHE = "loklok-files";

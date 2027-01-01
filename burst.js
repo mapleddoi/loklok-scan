@@ -21,11 +21,11 @@
   const SEEN = 0.4;           // seen in fewer shots than this: ignore
   const NEAR_VOTE = 0.5;      // a near miss of the recogniser counts as half a vote
   const BESIDE_MM = 4.5;      // a skewer's own painted or bare side starts this close to its end
+  const FREE = { apart: 2.2, beside: 2.2 };   // held in the hand, ends at different heights can cover each other a little
 
   const median = (v) => { const s = [...v].sort((a, b) => a - b), n = s.length; return n ? (s[(n - 1) >> 1] + s[n >> 1]) / 2 : 0; };
 
-  function toMm(shot) {
-    const mm = shot.disc.d / FLANGE_MM;
+  function toMm(shot, mm) {
     const list = (a, sure) => a.map((s) => ({ x: (s.x - shot.disc.cx) / mm, y: (s.y - shot.disc.cy) / mm, r: s.r / mm,
       cls: sure ? s.cls : "?", guess: s.guess || s.cls, conf: s.conf, px: s }));
     return [...list(shot.sticks, true), ...list(shot.near, false)];
@@ -44,19 +44,39 @@
     return out;
   }
 
+  /** Without the green disc the made-up centre moves with every missed skewer.
+   *  The shift that brings the most ends onto each other is the right one. */
+  function shift(obs, tracks) {
+    let best = { n: 0, far: 0, x: 0, y: 0 };
+    for (const a of obs) for (const b of tracks) {
+      const x = b.x - a.x, y = b.y - a.y, got = pair(obs, tracks, x, y, SAME_MM);
+      const far = got.reduce((s, [i, j]) => s + Math.hypot(obs[i].x + x - tracks[j].x, obs[i].y + y - tracks[j].y), 0);
+      if (got.length > best.n || (got.length === best.n && far < best.far)) best = { n: got.length, far, x, y };
+    }
+    return best;
+  }
+
   /** shots: results of the recogniser, in the order they were taken.
    *  -> {ok, reason, best, used, sticks:[{x, y, r, cls, guess, votes}], agreed}
    *  Positions are pixels of shots[best], the picture to show. */
   function combine(shots) {
-    const seen = shots.map((s, i) => ({ s, i })).filter((t) => t.s && t.s.disc);
+    let seen = shots.map((s, i) => ({ s, i })).filter((t) => t.s && t.s.disc);
     if (!seen.length) return { ok: false, reason: "no-disc", best: 0, used: 0, sticks: [], agreed: false };
+    const free = seen[0].s.disc.free;
+    if (free) {                                                          // a shot that took something else for the ends has the wrong size
+      const size = median(seen.map((t) => t.s.disc.d)), fits = seen.filter((t) => Math.abs(t.s.disc.d / size - 1) < 0.2);
+      seen = fits.length ? fits : [seen.reduce((a, b) => (b.s.sticks.length > a.s.sticks.length ? b : a))];
+    }
     const top = seen.reduce((a, b) => (b.s.sharp > a.s.sharp ? b : a));
     const used = seen.filter((t) => t.s.sharp >= BLURRED * top.s.sharp);
     used.sort((a, b) => b.s.sharp - a.s.sharp);
 
     const tracks = [];
+    const common = median(used.map((t) => t.s.disc.d)) / FLANGE_MM;      // within one burst the distance hardly changes
+    const scale = (s) => (free ? common : s.disc.d / FLANGE_MM);
     for (const { s, i } of used) {
-      const obs = toMm(s);
+      const obs = toMm(s, scale(s));
+      if (free && tracks.length) { const d = shift(obs, tracks); for (const o of obs) { o.x += d.x; o.y += d.y; } }
       // the hand moved: skewer tops shift a little against the disc below them
       const first = pair(obs, tracks, 0, 0, 3);
       const dx = median(first.map(([a, b]) => tracks[b].x - obs[a].x)), dy = median(first.map(([a, b]) => tracks[b].y - obs[a].y));
@@ -65,7 +85,7 @@
       obs.forEach((o, a) => { if (!matched.has(a)) tracks.push({ x: o.x + dx, y: o.y + dy, r: o.r, obs: [{ ...o, shot: i }] }); });
     }
 
-    const n = used.length, mm = top.s.disc.d / FLANGE_MM;
+    const n = used.length, mm = scale(top.s);
     let list = tracks.map((t) => {
       const votes = { b: 0, r: 0, k: 0, n: 0 }, hints = { b: 0, r: 0, k: 0, n: 0 };
       for (const o of t.obs) { if (o.cls in votes) votes[o.cls]++; if (o.guess in hints) hints[o.guess]++; }
@@ -83,11 +103,11 @@
 
     // a shaky find right beside a better one is the same skewer seen twice
     list.sort((a, b) => b.votes - a.votes || b.seen - a.seen);
-    const keep = [];
+    const keep = [], { apart, beside } = free ? FREE : { apart: APART_MM, beside: BESIDE_MM };
     for (const t of list) {
       const twin = keep.some((k) => {
         const d = Math.hypot(k.mx - t.mx, k.my - t.my);
-        return d < APART_MM || (d < BESIDE_MM && !t.votes && t.guess === k.guess);
+        return d < apart || (d < beside && !t.votes && t.guess === k.guess);
       });
       if (!twin) keep.push(t);
     }

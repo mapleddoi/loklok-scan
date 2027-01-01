@@ -49,16 +49,6 @@ const LokScanner = (() => {
     try { return await WebAssembly.compileStreaming(r.clone()); } catch { return WebAssembly.compile(await r.arrayBuffer()); }
   }
 
-  /** Quick look for the green disc in the live picture. null = busy. */
-  async function aim(video, view) {
-    if (!workers.length || idle.length < workers.length || !video.videoWidth) return null;
-    const f = 700 / Math.max(video.videoWidth, video.videoHeight);
-    const width = Math.round(video.videoWidth * f), height = Math.round(video.videoHeight * f);
-    const bitmap = await createImageBitmap(video, { resizeWidth: width, resizeHeight: height });
-    const { result } = await run({ type: "aim", view, bitmap }, [bitmap]);
-    return { disc: result.disc, width, height };
-  }
-
   /** Waits for the next camera picture, but never longer than a tenth of a second. */
   const nextFrame = (video) => new Promise((ok) => {
     setTimeout(ok, 100);
@@ -102,17 +92,16 @@ const LokScanner = (() => {
     const W = 1080, H = 1920, cv = new OffscreenCanvas(W, H), c = cv.getContext("2d");
     const dot = (x, y, r, col) => { c.fillStyle = col; c.beginPath(); c.arc(x, y, r, 0, 7); c.fill(); };
     c.fillStyle = "#cfd6d3"; c.fillRect(0, 0, W, H);
-    dot(W / 2, H / 2, 450, "#2a9f4a"); dot(W / 2, H / 2, 165, "#0c1a12");
     const cols = ["#2f7fc8", "#c8302a", "#26282c", "#e2b98a"];
-    for (let i = 0; i < 16; i++) dot(W / 2 + 130 * Math.cos(i * 1.1) * (i / 16 + 0.3), H / 2 + 130 * Math.sin(i * 1.1) * (i / 16 + 0.3), 15, cols[i % 4]);
+    for (let i = 0; i < 16; i++) dot(W / 2 + 62 * ((i % 4) - 1.5), H / 2 + 62 * ((i >> 2) - 1.5), 27, cols[(i * 7) % 4]);
     for (let i = 0; i < 6000; i++) { c.fillStyle = i % 2 ? "rgba(255,255,255,.12)" : "rgba(0,0,0,.12)"; c.fillRect((i * 7919) % W, (i * 104729) % H, 3, 3); }
     for (let k = 0; k < 2; k++) {
       await Promise.all(workers.map(async () => {
         const bitmap = await createImageBitmap(cv);
-        (await run({ type: "scan", view: "top", bitmap }, [bitmap])).bitmap.close();
+        (await run({ type: "scan", view: "hand", bitmap }, [bitmap])).bitmap.close();
       }));
     }
   }
 
-  return { start, aim, scan, warmUp, threads: () => workers.length };
+  return { start, scan, warmUp, threads: () => workers.length };
 })();

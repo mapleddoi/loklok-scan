@@ -3,6 +3,7 @@ const $ = (id) => document.getElementById(id);
 const COLOURS = ["b", "r", "k", "n"];
 const NAME = { b: "蓝", r: "红", k: "黑", n: "无色" };
 const PAINT = { b: "#2f8fe6", r: "#e2362f", k: "#111111", n: "#ecc384", "?": "#ffd21f" };
+// every result carries a circle `disc`: the green disc, or in the hand a made-up one of the same 120 mm, for the scale
 const FLANGE_MM = 120, IDLE_MS = 3 * 60 * 1000;
 
 // ---- remembered on this phone ------------------------------------------------
@@ -54,7 +55,7 @@ function startCamera() {
       const info = await LokCamera.open({ deviceId: saved.lens, zoom: saved.zoom, torch: saved.torch });
       if (!info) return;
     } catch (e) { return stopWith(WHY[e.name] || `镜头打不开（${e.name}）。`); }
-    LokCamera.info.kind === "usb" ? hint("USB 镜头：这一版还不能数，只能存照片") : hint("对准绿色圆盘");
+    LokCamera.info.kind === "usb" ? hint("USB 镜头：这一版还不能数，只能存照片") : hint("签头朝镜头，放进圈里");
     tools(); layoutRing(); ready(); keepAwake();
   });
   return starting;
@@ -65,7 +66,7 @@ function stopWith(text, button = "再试一次") {
 }
 $("coverButton").onclick = () => { paused = false; startCamera(); };
 
-function hint(text, good = false) { $("hint").hidden = false; $("hint").textContent = text; $("hint").classList.toggle("good", good); $("ring").classList.toggle("good", good); }
+function hint(text) { $("hint").hidden = false; $("hint").textContent = text; }
 
 function tools() {
   const i = LokCamera.info;
@@ -94,41 +95,28 @@ async function zoomBy(step) {
 $("zoomIn").onclick = () => zoomBy(0.5);
 $("zoomOut").onclick = () => zoomBy(-0.5);
 
-/** The guide ring: the disc should fill about 84 % of the picture's width. */
+/** The guide ring: room for the ends of the whole bundle. */
 function layoutRing() {
   const v = LokCamera.video, box = v.getBoundingClientRect();
   if (!v.videoWidth || !box.width) return;
   const k = Math.min(box.width / v.videoWidth, box.height / v.videoHeight);
-  const d = 0.84 * Math.min(v.videoWidth, v.videoHeight) * k;
+  const d = 0.75 * Math.min(v.videoWidth, v.videoHeight) * k;
   $("ring").style.width = $("ring").style.height = `${d}px`;
 }
 new ResizeObserver(() => { layoutRing(); if (page === "result") drawPhoto(); }).observe(document.querySelector("#camera .stage"));
 new ResizeObserver(() => { if (page === "result") drawPhoto(); }).observe(document.querySelector("#result .stage"));
 LokCamera.video.addEventListener("resize", layoutRing);
 
-/** Looks for the disc a few times a second and tells the user how to move. */
-async function aimLoop() {
-  for (;;) {
-    await new Promise((r) => setTimeout(r, 250));
-    if (page !== "camera" || scanning || !engine || !LokCamera.info || document.hidden) continue;
-    if (Date.now() - lastTouch > IDLE_MS) { paused = true; LokCamera.close(); tools(); stopWith("没人用，先关灯省电。", "继续"); continue; }
-    if (LokCamera.info.view !== "top") continue;
-    const seen = await LokScanner.aim(LokCamera.video, "top").catch(() => null);
-    if (!seen || scanning || !LokCamera.info) continue;
-    const { disc, width, height } = seen;
-    if (!disc) { hint("对准绿色圆盘"); continue; }
-    const size = disc.d / Math.min(width, height), off = Math.hypot(disc.cx - width / 2, disc.cy - height / 2) / Math.min(width, height);
-    if (size < 0.55) hint("再靠近一点");
-    else if (size > 1) hint("离远一点");
-    else if (off > 0.18) hint("移到圆圈里");
-    else hint("可以拍了", true);
-  }
-}
+/** Nobody used it for a while: light and camera off. */
+setInterval(() => {
+  if (page !== "camera" || scanning || !LokCamera.info || document.hidden || Date.now() - lastTouch <= IDLE_MS) return;
+  paused = true; LokCamera.close(); tools(); stopWith("没人用，先关灯省电。", "继续");
+}, 1000);
 
 function ready() {
   const on = engine && !!LokCamera.info && !scanning;
   $("shutter").disabled = !on;
-  $("shutterText").textContent = scanning ? "识别中…" : on ? (LokCamera.info.view === "top" ? "拍照" : "存一张照片") : "准备中…";
+  $("shutterText").textContent = scanning ? "识别中…" : on ? (LokCamera.info.kind === "usb" ? "存一张照片" : "拍照") : "准备中…";
 }
 
 let wake = null;
@@ -145,14 +133,14 @@ for (const e of ["pointerdown", "keydown"]) window.addEventListener(e, () => { l
 // ---- scan ------------------------------------------------------------------------
 $("shutter").onclick = async () => {
   if (scanning || !LokCamera.info) return;
-  if (LokCamera.info.view !== "top") return savePicture(await createImageBitmap(LokCamera.video), "usb");
+  if (LokCamera.info.kind === "usb") return savePicture(await createImageBitmap(LokCamera.video), "usb");
   scanning = true; ready();
   if (navigator.vibrate) navigator.vibrate(30);
   $("flash").animate([{ opacity: 0.8 }, { opacity: 0 }], 180);
   try {
-    const r = await LokScanner.scan(LokCamera.video, "top");
+    const r = await LokScanner.scan(LokCamera.video, LokCamera.info.view);
     lastMs = r.ms;
-    if (!r.ok) { r.picture.close(); toast("没看到绿色圆盘，对准了再拍一次"); return; }
+    if (!r.ok) { r.picture.close(); toast("没看到签头，靠近一点再拍一次"); return; }
     current = r;
     showResult();
   } catch (e) {
@@ -195,7 +183,7 @@ function drawPhoto() {
   if (!current || !box.width) return;
   cv.width = Math.round(box.width * dpr); cv.height = Math.round(box.height * dpr);
   const { sticks, picture, disc } = current, mm = disc.d / FLANGE_MM, c = cv.getContext("2d");
-  const xs = sticks.map((s) => s.x), ys = sticks.map((s) => s.y), pad = 8 * mm, half = 24 * mm;
+  const xs = sticks.map((s) => s.x), ys = sticks.map((s) => s.y), pad = 8 * mm, half = 14 * mm;
   const x0 = Math.min(disc.cx - half, ...xs.map((x) => x - pad)), x1 = Math.max(disc.cx + half, ...xs.map((x) => x + pad));
   const y0 = Math.min(disc.cy - half, ...ys.map((y) => y - pad)), y1 = Math.max(disc.cy + half, ...ys.map((y) => y + pad));
   const k = Math.min(cv.width / (x1 - x0), cv.height / (y1 - y0));
@@ -358,7 +346,6 @@ history.replaceState(null, "");
 $("versionSmall").textContent = `v${APP_VERSION}`;
 startCamera();
 LokScanner.start().then(() => { engine = true; ready(); LokScanner.warmUp().catch((e) => console.error(e)); }, (e) => { console.error(e); stopWith("识别程序没有载入。\n请连上网络，再打开一次。"); });
-aimLoop();
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
 LokUpdates.start(onUpdate).then(() => {
   if (LokUpdates.waiting() && !used) return LokUpdates.apply();      // downloaded last time: switch before work begins

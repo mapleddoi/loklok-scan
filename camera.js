@@ -51,7 +51,7 @@ const LokCamera = (() => {
     if (mine !== opening) return null;
     const set = track.getSettings(), kind = facing(track.label);
     info = {
-      deviceId: set.deviceId, label: track.label, kind, view: kind === "usb" ? "bottom" : "top",
+      deviceId: set.deviceId, label: track.label, kind, view: kind === "usb" ? "bottom" : "hand",
       hasTorch: !!caps.torch, torch: false,
       zoom: caps.zoom && caps.zoom.max > caps.zoom.min ? { min: caps.zoom.min, max: caps.zoom.max, now: set.zoom || caps.zoom.min } : null,
     };

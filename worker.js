@@ -1,13 +1,15 @@
 /* Recognition thread. Several run side by side, one picture each. */
 "use strict";
-importScripts("circles.js", "recogniser.js");
+importScripts("circles.js", "recogniser.js", "recogniser_hand.js");
 
 /* One entry per way of looking at the skewers.
+ * hand: a bundle held in the hand, ends towards the phone. This is what the app uses.
+ * top:  skewers in the tube with the green disc, seen from above. Ready, not used yet.
  * To add the USB camera that looks up from the base: write recogniser_bottom.js
  * with the same detect(cv, bgr) -> {disc, sticks, near, sharp}, load it above and
  * list it here as "bottom". camera.js already labels USB cameras with that view.
  * Not written yet: there is no real picture from that camera to build it on. */
-const VIEWS = { top: LokRecogniser };
+const VIEWS = { hand: LokHand, top: LokRecogniser };
 
 let cvReady = null;
 const canvas = new OffscreenCanvas(16, 16);
@@ -46,12 +48,9 @@ self.onmessage = async ({ data: m }) => {
     if (m.type === "start") { await start(m.wasm); return self.postMessage({ id: m.id }); }
     const { cv } = await cvReady, t = performance.now(), bgr = toBgr(cv, m.bitmap);
     let result;
-    try {
-      result = m.type === "aim" ? { disc: VIEWS[m.view].findFlange(cv, bgr) } : VIEWS[m.view].detect(cv, bgr);
-    } finally { bgr.delete(); }
+    try { result = VIEWS[m.view].detect(cv, bgr); } finally { bgr.delete(); }
     result.ms = performance.now() - t;
-    if (m.type === "aim") { m.bitmap.close(); self.postMessage({ id: m.id, result }); }
-    else self.postMessage({ id: m.id, result, bitmap: m.bitmap }, [m.bitmap]);   // the page shows this picture
+    self.postMessage({ id: m.id, result, bitmap: m.bitmap }, [m.bitmap]);   // the page shows this picture
   } catch (e) {
     self.postMessage({ id: m.id, error: String((e && e.message) || e) });
   }

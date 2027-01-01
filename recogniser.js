@@ -447,5 +447,5 @@
     return disc ? detectOnDisc(cv, bgr, disc, options) : { disc: null, sticks: [], near: [], sharp: 0 };
   }
 
-  return { detect, findFlange, _shared: { pool, cutOut, rint, clip, median, nms, colourBlobs } };
+  return { detect, findFlange, _shared: { pool, cutOut, rint, clip, median, nms, colourBlobs, rimScore, refine, sharpness, R0 } };
 });
