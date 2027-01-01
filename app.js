@@ -128,7 +128,7 @@ document.addEventListener("visibilitychange", () => {
   if (document.hidden) {
     LokCamera.close(); tools();
     if (page === "camera" && !scanning) LokUpdates.apply();       // nobody is looking: a good moment to switch versions
-  } else { lastTouch = Date.now(); LokUpdates.check(30); if (page === "camera" && !paused) startCamera(); }
+  } else { lastTouch = Date.now(); LokUpdates.check(30); sendWaiting(); if (page === "camera" && !paused) startCamera(); }
 });
 for (const e of ["pointerdown", "keydown"]) window.addEventListener(e, () => { lastTouch = Date.now(); }, { passive: true });
 
@@ -144,6 +144,7 @@ $("shutter").onclick = async () => {
     lastMs = r.ms;
     if (!r.ok) { r.picture.close(); toast("没看到签头，靠近一点再拍一次"); return; }
     current = r;
+    current.first = r.sticks.map((s) => ({ ...s }));                 // what the app said before anybody corrected it
     showResult();
   } catch (e) {
     toast("这次没拍成，请再拍一次");
@@ -181,6 +182,7 @@ function refresh() {
   $("total").textContent = `RM ${rm(sum)}`;
   $("total").classList.toggle("open", n["?"] > 0);
   fit([...$("lines").children]); fit([$("total")]);
+  reportButton();
   $("unsure").hidden = !n["?"];
   $("unsure").textContent = `${n["?"]} 支「?」没算进总价\n点这里确认`;
   drawPhoto();
@@ -288,11 +290,15 @@ $("save").onclick = () => {
   const n = (c) => current.sticks.filter((s) => s.cls === c).length;
   savePicture(current.picture, `b${n("b")}_r${n("r")}_k${n("k")}_n${n("n")}${n("?") ? `_q${n("?")}` : ""}`);
 };
-async function savePicture(picture, name) {
+function jpeg(picture) {
   const cv = new OffscreenCanvas(picture.width, picture.height);
   cv.getContext("2d").drawImage(picture, 0, 0);
-  const blob = await cv.convertToBlob({ type: "image/jpeg", quality: 0.95 });
-  name += `_${new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().replace(/\D/g, "").slice(0, 14)}.jpg`;
+  return cv.convertToBlob({ type: "image/jpeg", quality: 0.95 });
+}
+const localTime = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 19);
+async function savePicture(picture, name) {
+  const blob = await jpeg(picture);
+  name += `_${localTime().replace(/\D/g, "")}.jpg`;
   // opened from the iPhone's home screen, a download does nothing: offer the share menu (save, send) instead
   const shared = navigator.standalone === true && { files: [new File([blob], name, { type: blob.type })] };
   if (shared && navigator.canShare && navigator.canShare(shared)) {
@@ -304,6 +310,52 @@ async function savePicture(picture, name) {
   setTimeout(() => URL.revokeObjectURL(url), 30000);
   toast(IPHONE ? "照片在「文件」app 的「下载」里" : "照片存在手机的「下载」里");
 }
+
+// ---- a wrong count: send the photo and the result --------------------------------------------------
+const REPORT = { ok: "已经上传，谢谢", none: "先存在 app 里。\n去「设置」贴上 key 就会上传", offline: "没有网络，先存在 app 里，\n有网络会自己传",
+  key: "key 不对或过期了。\n照片先存在 app 里", repo: "这个 key 不能放进 loklok-photos。\n照片先存在 app 里",
+  public: "loklok-photos 是公开的，不上传。\n请先改成 Private", busy: "GitHub 现在没空，\n照片先存在 app 里，晚点自己传" };
+const asText = (sticks) => sticks.map((s) => [s.cls, s.guess || "", Math.round(s.x), Math.round(s.y), Math.round(s.r)].join()).join(" ");
+function reportButton(text) {
+  const sent = current.sent === asText(current.sticks);              // corrected since: it may be sent again
+  $("report").disabled = !!text || sent;
+  $("report").textContent = text || (sent ? (current.sentState === "ok" ? "已上传 ✓" : "等着上传") : "数错了？上传");
+}
+$("report").onclick = async () => {
+  const r = current, v = LokCamera.video, now = asText(r.sticks);
+  reportButton("正在上传…");
+  let state = "failed";
+  try {
+    const photo = await jpeg(r.picture);
+    r.sent = now;
+    ({ state } = await LokReport.add(photo, { version: APP_VERSION, time: localTime(), phone: navigator.userAgent, screen: `${innerWidth}x${innerHeight}`,
+      video: `${v.videoWidth}x${v.videoHeight}`, zoom: saved.zoom, light: saved.torch, shots: r.shots, used: r.used, ms: Math.round(r.ms), each: r.each,
+      pace: LokScanner.pace(), threads: LokScanner.threads(), disc: r.disc, columns: "colour,guess,x,y,r", app: asText(r.first), user: now }));
+  } catch (e) { console.error(e); r.sent = null; }
+  r.sentState = state;
+  toast(REPORT[state] || "没传成，请再按一次", state === "ok" ? 2000 : 4000);
+  if (current === r) reportButton();
+};
+async function fillReport() {
+  const has = LokReport.hasKey(), left = await LokReport.waiting().catch(() => 0);
+  $("keyBox").hidden = has; $("keyForget").hidden = !has;
+  $("reportState").textContent = (has ? "设置好了，可以上传。" : "还没设置。要先贴上 key。") + (left ? `\n${left} 张在 app 里等着上传。` : "");
+}
+$("keyLink").href = "https://github.com/settings/personal-access-tokens/new?name=loklok-photos&description=LokLok+Scan+photos&expires_in=366&contents=write";
+$("keySave").onclick = async () => {
+  $("keySave").disabled = true;
+  const state = await LokReport.setKey($("key").value).catch(() => "busy");
+  $("keySave").disabled = false;
+  if (state !== "ok") return toast({ form: "这不像 key。\n要用 github_pat_ 开头的那种", key: "GitHub 说这个 key 不对", repo: "这个 key 打不开 loklok-photos。\n拿 key 时要选这个 repo",
+    public: REPORT.public, offline: "没有网络，请再试" }[state] || "GitHub 现在没空，请再试", 4000);
+  $("key").value = "";
+  toast("key 可以用");
+  await LokReport.flush().catch((e) => console.error(e));
+  fillReport();
+};
+$("keyForget").onclick = () => { LokReport.forget(); fillReport(); toast("key 删掉了"); };
+const sendWaiting = () => LokReport.flush().catch((e) => console.error(e));
+window.addEventListener("online", sendWaiting);
 
 // ---- settings ----------------------------------------------------------------------------------
 $("openSettings").onclick = () => { show("settings"); fillSettings(); };
@@ -325,6 +377,7 @@ function fillSettings() {
   }));
   $("version").textContent = APP_VERSION;
   fillLenses();
+  fillReport();
 }
 async function fillLenses() {
   const all = navigator.mediaDevices ? await LokCamera.list().catch(() => []) : [], i = LokCamera.info;
@@ -363,6 +416,7 @@ $("versionSmall").textContent = `v${APP_VERSION}`;
 startCamera();
 LokScanner.start().then(() => { engine = true; ready(); LokScanner.warmUp().catch((e) => console.error(e)); }, (e) => { console.error(e); stopWith("识别程序没有载入。\n请连上网络，再打开一次。"); });
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
+sendWaiting();
 LokUpdates.start(onUpdate).then(() => {
   if (LokUpdates.waiting() && !used) return LokUpdates.apply();      // downloaded last time: switch before work begins
   LokUpdates.check();

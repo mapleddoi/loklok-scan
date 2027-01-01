@@ -38,7 +38,7 @@
 </main>
 
 <main id="result" class="screen" hidden>
-  <div class="stage"><canvas id="photo"></canvas><button id="save" class="save">存照片</button></div>
+  <div class="stage"><canvas id="photo"></canvas><button id="report" class="save report">数错了？上传</button><button id="save" class="save">存照片</button></div>
   <button id="unsure" class="unsure" hidden></button>
   <div class="sum">
     <div id="lines" class="lines"></div>
@@ -56,6 +56,16 @@
     <p>现在用的版本：<b id="version"></b></p>
     <p id="updateState" class="quiet"></p>
     <button id="checkUpdate" class="second wide">检查更新</button>
+  </section>
+  <section><h2>上传数错的照片</h2>
+    <p id="reportState"></p>
+    <div id="keyBox" class="keyBox">
+      <input id="key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="贴上 key（github_pat_…）">
+      <button id="keySave" class="primary wide">存 key</button>
+      <a id="keyLink" target="_blank" rel="noopener noreferrer">去 GitHub 拿 key</a>
+    </div>
+    <button id="keyForget" class="second wide" hidden>删掉这支手机的 key</button>
+    <p class="quiet">只有按了「上传」的那一张才会传，传到你的私人 GitHub repo，别人看不到。</p>
   </section>
   <section><h2>这支手机</h2><p id="device" class="quiet"></p></section>
 </main>
@@ -75,6 +85,7 @@
 <script src="scanner.js"></script>
 <script src="camera.js"></script>
 <script src="updates.js"></script>
+<script src="report.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
