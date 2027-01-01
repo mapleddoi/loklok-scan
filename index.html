@@ -8,6 +8,7 @@
 <meta name="robots" content="noindex">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/maskable-512.png">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -24,14 +25,16 @@
     </div>
   </div>
   <div id="updateBar" class="update" hidden><span>新版本准备好了</span><button id="updateNow">马上更新</button></div>
-  <div class="tools">
-    <button id="torch" class="tool"><b>灯</b><span id="torchText">…</span></button>
-    <div id="zoomBox" class="zoom" hidden>
-      <button id="zoomOut" aria-label="缩小">−</button><span id="zoomText">1×</span><button id="zoomIn" aria-label="放大">＋</button>
+  <div class="controls">
+    <button id="shutter" class="shutter" disabled><span id="shutterText">准备中…</span></button>
+    <div class="tools">
+      <div id="zoomBox" class="zoom" hidden>
+        <button id="zoomOut" aria-label="缩小">−</button><span id="zoomText">1×</span><button id="zoomIn" aria-label="放大">＋</button>
+      </div>
+      <button id="torch" class="tool"><b>灯</b><span id="torchText">…</span></button>
+      <button id="openSettings" class="tool"><b>设置</b><span id="versionSmall"></span></button>
     </div>
-    <button id="openSettings" class="tool"><b>设置</b><span id="versionSmall"></span></button>
   </div>
-  <button id="shutter" class="shutter" disabled><span id="shutterText">准备中…</span></button>
 </main>
 
 <main id="result" class="screen" hidden>

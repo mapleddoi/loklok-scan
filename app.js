@@ -39,8 +39,10 @@ function enterCamera() {
 }
 
 // ---- camera --------------------------------------------------------------------
+const IPHONE = /iPhone|iPad/.test(navigator.userAgent);
 const WHY = {
-  NotAllowedError: "没有镜头权限。\n请点网址左边的图标（或手机设置 → 应用 → 权限），允许使用相机，再按下面。",
+  NotAllowedError: IPHONE ? "没有镜头权限。\n请按下面，问到相机时选「允许」。没有问的话，把 app 关掉再打开。"
+    : "没有镜头权限。\n请点网址左边的图标（或手机设置 → 应用 → 权限），允许使用相机，再按下面。",
   NotFoundError: "这支手机找不到镜头。",
   NotReadableError: "镜头被别的 app 占用了。\n关掉其他相机 app，再按下面。",
 };
@@ -71,7 +73,7 @@ function hint(text) { $("hint").hidden = false; $("hint").textContent = text; }
 function tools() {
   const i = LokCamera.info;
   $("torch").classList.toggle("on", !!(i && i.torch));
-  $("torchText").textContent = !i ? "…" : !i.hasTorch ? "这个镜头没有灯" : i.torch ? "开着" : "关着";
+  $("torchText").textContent = !i ? "…" : !i.hasTorch ? "没有灯" : i.torch ? "开着" : "关着";
   $("zoomBox").hidden = !(i && i.zoom);
   if (i && i.zoom) $("zoomText").textContent = `${+i.zoom.now.toFixed(1)}×`;
 }
@@ -158,6 +160,13 @@ function showResult() {
   refresh();
 }
 
+/** Makes the text smaller, the same for all, until the widest fits: letters are not equally wide on every phone. */
+function fit(all) {
+  for (const e of all) e.style.fontSize = "";
+  const k = Math.min(...all.map((e) => e.clientWidth / e.scrollWidth));
+  if (k < 1) for (const e of all) e.style.fontSize = `${Math.floor(parseFloat(getComputedStyle(e).fontSize) * k * 0.98)}px`;
+}
+
 function refresh() {
   const n = { b: 0, r: 0, k: 0, n: 0, "?": 0 };
   for (const s of current.sticks) n[s.cls]++;
@@ -171,6 +180,7 @@ function refresh() {
   $("count").textContent = `${known} 支${n["?"] ? `\n＋${n["?"]} 支「?」` : ""}`;
   $("total").textContent = `RM ${rm(sum)}`;
   $("total").classList.toggle("open", n["?"] > 0);
+  fit([...$("lines").children]); fit([$("total")]);
   $("unsure").hidden = !n["?"];
   $("unsure").textContent = `${n["?"]} 支「?」没算进总价\n点这里确认`;
   drawPhoto();
@@ -194,7 +204,7 @@ function drawPhoto() {
   c.drawImage(picture, 0, 0);
   c.setTransform(1, 0, 0, 1, 0, 0);
   const mx = xs.reduce((a, b) => a + b, 0) / (xs.length || 1), my = ys.reduce((a, b) => a + b, 0) / (ys.length || 1);
-  const font = (sticks.length > 24 ? 13 : 17) * dpr;
+  const font = (sticks.length > 36 ? 10.5 : sticks.length > 24 ? 13 : 17) * dpr;
   c.textAlign = "center"; c.textBaseline = "middle"; c.font = `800 ${font}px system-ui, sans-serif`;
   const labels = [];
   sticks.forEach((s, i) => {
@@ -281,11 +291,18 @@ $("save").onclick = () => {
 async function savePicture(picture, name) {
   const cv = new OffscreenCanvas(picture.width, picture.height);
   cv.getContext("2d").drawImage(picture, 0, 0);
-  const url = URL.createObjectURL(await cv.convertToBlob({ type: "image/jpeg", quality: 0.95 })), a = document.createElement("a");
-  a.href = url; a.download = `${name}_${new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().replace(/\D/g, "").slice(0, 14)}.jpg`;
+  const blob = await cv.convertToBlob({ type: "image/jpeg", quality: 0.95 });
+  name += `_${new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().replace(/\D/g, "").slice(0, 14)}.jpg`;
+  // opened from the iPhone's home screen, a download does nothing: offer the share menu (save, send) instead
+  const shared = navigator.standalone === true && { files: [new File([blob], name, { type: blob.type })] };
+  if (shared && navigator.canShare && navigator.canShare(shared)) {
+    return navigator.share(shared).catch((e) => { if (e.name !== "AbortError") toast("照片没存到，请再按一次"); });
+  }
+  const url = URL.createObjectURL(blob), a = document.createElement("a");
+  a.href = url; a.download = name;
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 30000);
-  toast("照片存在手机的「下载」里");
+  toast(IPHONE ? "照片在「文件」app 的「下载」里" : "照片存在手机的「下载」里");
 }
 
 // ---- settings ----------------------------------------------------------------------------------
@@ -321,7 +338,7 @@ async function fillLenses() {
   const v = LokCamera.video;
   $("device").textContent = [i ? `画面 ${v.videoWidth}×${v.videoHeight}` : "镜头没开",
     i ? (i.hasTorch ? "有灯" : "没有灯") : "", i && i.zoom ? `可放大到 ${+i.zoom.max.toFixed(1)}×` : i ? "不能调倍数" : "",
-    `识别线程 ${LokScanner.threads()}`, lastMs ? `上次用时 ${(lastMs / 1000).toFixed(2)} 秒` : ""].filter(Boolean).join(" · ");
+    `识别线程 ${LokScanner.threads()}`, LokScanner.pace() ? `每张 ${LokScanner.pace()} 毫秒` : "", lastMs ? `上次用时 ${(lastMs / 1000).toFixed(2)} 秒` : ""].filter(Boolean).join(" · ");
 }
 if (navigator.mediaDevices) navigator.mediaDevices.addEventListener("devicechange", () => { if (page === "settings") fillLenses(); });
 

@@ -48,7 +48,7 @@ self.onmessage = async ({ data: m }) => {
     if (m.type === "start") { await start(m.wasm); return self.postMessage({ id: m.id }); }
     const { cv } = await cvReady, t = performance.now(), bgr = toBgr(cv, m.bitmap);
     let result;
-    try { result = VIEWS[m.view].detect(cv, bgr); } finally { bgr.delete(); }
+    try { result = VIEWS[m.view].detect(cv, bgr, { ...m.options, onHint: (hint) => self.postMessage({ id: m.id, hint }) }); } finally { bgr.delete(); }
     result.ms = performance.now() - t;
     self.postMessage({ id: m.id, result, bitmap: m.bitmap }, [m.bitmap]);   // the page shows this picture
   } catch (e) {

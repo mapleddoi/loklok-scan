@@ -30,16 +30,19 @@ button:focus-visible, input:focus-visible { outline: 3px solid var(--ask); outli
 .flash { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; }
 .cover { position: absolute; inset: 0; background: rgba(0, 0, 0, .86); display: flex; flex-direction: column; justify-content: center;
   align-items: center; gap: 24px; padding: 28px; text-align: center; font-size: 24px; white-space: pre-line; }
-.tools { display: flex; gap: 10px; justify-content: space-between; }
+/* the phone is in the left hand: the shutter lies on the left, large and high enough for that thumb */
+.controls { display: grid; grid-template-columns: 1.7fr 1fr; gap: 10px; min-height: 176px; }
+.tools { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.tools > * { flex: 1; }
 .tool { background: var(--panel); border: 2px solid var(--line); min-width: 88px; display: flex; flex-direction: column; align-items: center;
-  justify-content: center; line-height: 1.25; font-size: 20px; padding: 6px 10px; }
+  justify-content: center; line-height: 1.2; font-size: 20px; padding: 4px 6px; min-height: 52px; }
 .tool span { font-size: 15px; font-weight: 500; color: var(--quiet); }
 .tool.on { background: #fff3c4; color: #2b2200; border-color: var(--ask); }
 .tool.on span { color: #2b2200; }
-.zoom { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: space-between; background: var(--panel); border: 2px solid var(--line); border-radius: 16px; max-width: 220px; }
-.zoom button { background: none; font-size: 30px; flex: 1; min-width: 0; padding: 0; }
+.zoom { min-width: 0; display: flex; align-items: center; justify-content: space-between; background: var(--panel); border: 2px solid var(--line); border-radius: 16px; }
+.zoom button { background: none; font-size: 30px; flex: 1; min-width: 0; min-height: 52px; padding: 0; }
 .zoom span { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
-.shutter { min-height: 104px; border-radius: 28px; background: #fff; color: #0a0f0c; font-size: 36px; }
+.shutter { border-radius: 28px; background: #fff; color: #0a0f0c; font-size: 36px; }
 .shutter:disabled { background: #4a5a51; color: #d8e2dc; }
 .update { display: flex; justify-content: space-between; align-items: center; gap: 12px; background: #143d63; border-radius: 16px; padding: 6px 6px 6px 16px; }
 .update button { background: #fff; color: #143d63; min-height: 48px; }
@@ -48,14 +51,14 @@ button:focus-visible, input:focus-visible { outline: 3px solid var(--ask); outli
 #photo { width: 100%; height: 100%; display: block; }
 .save { position: absolute; right: 12px; bottom: 12px; background: rgba(0, 0, 0, .72); border: 2px solid rgba(255, 255, 255, .5); font-size: 17px; min-height: 48px; }
 .unsure { background: var(--ask); color: #221b00; font-size: 21px; line-height: 1.3; min-height: 60px; white-space: pre-line; }
-.sum { display: grid; gap: 6px; }
-.lines { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 10px; font-size: 20px; font-variant-numeric: tabular-nums; }
-.lines div { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+.sum { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+.lines { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 10px; font-size: 20px; font-variant-numeric: tabular-nums; }
+.lines div { display: flex; align-items: center; gap: 7px; white-space: nowrap; min-width: 0; }
 .lines .zero { opacity: .45; }
 .dot { width: 22px; height: 22px; border-radius: 50%; border: 2px solid #fff; flex: none; }
 .total { display: flex; justify-content: space-between; align-items: center; gap: 10px; line-height: 1.05; }
-.total span { white-space: pre; font-size: 21px; line-height: 1.25; color: var(--quiet); }
-.total strong { font-size: clamp(40px, 14vw, 84px); font-variant-numeric: tabular-nums; white-space: nowrap; letter-spacing: -.02em; }
+.total span { white-space: pre; flex: none; font-size: 21px; line-height: 1.25; color: var(--quiet); }
+.total strong { flex: 1; min-width: 0; text-align: right; font-size: clamp(40px, 14vw, 84px); font-variant-numeric: tabular-nums; white-space: nowrap; letter-spacing: -.02em; }
 .total strong.open { color: var(--ask); }
 .timing { font-size: 14px; color: var(--quiet); }
 .actions { display: grid; grid-template-columns: 1fr 2.2fr; gap: 10px; }

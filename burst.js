@@ -35,10 +35,14 @@
   /** Pairs each observation with the nearest track, closest pairs first. */
   function pair(obs, tracks, dx, dy, limit) {
     const all = [];
-    obs.forEach((o, i) => tracks.forEach((t, j) => {
-      const d = Math.hypot(o.x + dx - t.x, o.y + dy - t.y);
-      if (d < limit) all.push([d, i, j]);
-    }));
+    obs.forEach((o, i) => {
+      const x = o.x + dx, y = o.y + dy;
+      for (let j = 0; j < tracks.length; j++) {
+        if (Math.abs(x - tracks[j].x) >= limit || Math.abs(y - tracks[j].y) >= limit) continue;
+        const d = Math.hypot(x - tracks[j].x, y - tracks[j].y);
+        if (d < limit) all.push([d, i, j]);
+      }
+    });
     all.sort((a, b) => a[0] - b[0]);
     const usedO = new Set(), usedT = new Set(), out = [];
     for (const [, i, j] of all) if (!usedO.has(i) && !usedT.has(j)) { usedO.add(i); usedT.add(j); out.push([i, j]); }
@@ -48,9 +52,29 @@
   /** Without the green disc the made-up centre moves with every missed skewer.
    *  The shift that brings the most ends onto each other is the right one. */
   function shift(obs, tracks) {
-    let best = { n: 0, far: 0, x: 0, y: 0 };
+    // first how many ends have another one close by at all, which is quick; only the best of these are paired up properly
+    const near = SAME_MM * SAME_MM, sorted = [...tracks].sort((p, q) => p.x - q.x), n = sorted.length;
+    const tx = Float64Array.from(sorted, (t) => t.x), ty = Float64Array.from(sorted, (t) => t.y);
+    const mine = [...obs].sort((p, q) => p.x - q.x), ox = Float64Array.from(mine, (o) => o.x), oy = Float64Array.from(mine, (o) => o.y);
+    const close = (x, y) => {                       // both lists run from left to right, so they can be walked through together
+      let most = 0;
+      for (let i = 0, from = 0; i < ox.length; i++) {
+        const px = ox[i] + x, py = oy[i] + y;
+        while (from < n && tx[from] <= px - SAME_MM) from++;
+        for (let j = from; j < n && tx[j] < px + SAME_MM; j++) if ((px - tx[j]) ** 2 + (py - ty[j]) ** 2 < near) { most++; break; }
+      }
+      return most;
+    };
+    const tries = [];
     for (const a of obs) for (const b of tracks) {
-      const x = b.x - a.x, y = b.y - a.y, got = pair(obs, tracks, x, y, SAME_MM);
+      const x = b.x - a.x, y = b.y - a.y;
+      tries.push({ x, y, most: close(x, y) });
+    }
+    tries.sort((p, q) => q.most - p.most);
+    let best = { n: 0, far: 0, x: 0, y: 0 };
+    for (const { x, y, most } of tries) {
+      if (most < best.n) break;
+      const got = pair(obs, tracks, x, y, SAME_MM);
       const far = got.reduce((s, [i, j]) => s + Math.hypot(obs[i].x + x - tracks[j].x, obs[i].y + y - tracks[j].y), 0);
       if (got.length > best.n || (got.length === best.n && far < best.far)) best = { n: got.length, far, x, y };
     }

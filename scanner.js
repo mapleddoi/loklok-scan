@@ -2,20 +2,25 @@
 "use strict";
 const LokScanner = (() => {
   const SHOTS = 5, GAP_MS = 45;
-  let workers = [], idle = [], queue = [], waiting = new Map(), nextId = 1, ready = null;
+  const SLOW_MS = 250;                // a phone that needs longer than this per picture gets the lighter way
+  const TURNS = [[1.22], [1]];        // ... one size per picture in turn instead of both in every picture,
+  const SLOW_SHOTS = 4;               // ... and one picture per thread
+  let workers = [], idle = [], queue = [], waiting = new Map(), nextId = 1, ready = null, pace = 0, like = 0;
 
-  function run(job, transfer) {
-    return new Promise((resolve, reject) => { queue.push({ job, transfer, resolve, reject }); pump(); });
+  /** onHint: called once with what the search found, before the result is there. */
+  function run(job, transfer, onHint) {
+    return new Promise((resolve, reject) => { queue.push({ job, transfer, resolve, reject, onHint }); pump(); });
   }
   function pump() {
     while (idle.length && queue.length) {
-      const w = idle.shift(), { job, transfer, resolve, reject } = queue.shift(), id = nextId++;
-      waiting.set(id, { resolve, reject, w });
+      const w = idle.shift(), { job, transfer, resolve, reject, onHint } = queue.shift(), id = nextId++;
+      waiting.set(id, { resolve, reject, w, onHint });
       w.postMessage({ ...job, id }, transfer || []);
     }
   }
   function onMessage({ data }) {
     const t = waiting.get(data.id);
+    if ("hint" in data) { if (t.onHint) t.onHint(data.hint); return; }
     waiting.delete(data.id);
     idle.push(t.w);
     if (data.error) t.reject(new Error(data.error)); else t.resolve(data);
@@ -27,7 +32,7 @@ const LokScanner = (() => {
     if (ready) return ready;
     ready = (async () => {
       const wasm = await compile("vendor/opencv.wasm");
-      const n = (navigator.hardwareConcurrency || 4) >= 8 ? 3 : 2;
+      const n = (navigator.hardwareConcurrency || 4) >= 8 ? 4 : 2;
       await Promise.all(Array.from({ length: n }, async () => {
         const w = new Worker("worker.js");
         w.onmessage = onMessage;
@@ -56,22 +61,31 @@ const LokScanner = (() => {
   });
 
   /** One tap: up to 5 pictures, recognised while the next ones are being taken.
+   *  Only the first one is searched for the size of the ends, the others start from there.
    *  Stops early when the first ones already agree.
    *  -> {ok, reason, sticks, picture, disc, shots, used, ms} */
   async function scan(video, view, onShot) {
-    const t0 = performance.now(), results = [], pictures = [], jobs = [];
-    let done = false, failed = null, finish;
+    const t0 = performance.now(), results = [], pictures = [], jobs = [], slow = pace > SLOW_MS;
+    let done = false, failed = null, finish, found;
+    const hint = new Promise((r) => { found = r; });
     const early = new Promise((r) => { finish = r; });
-    for (let i = 0; i < SHOTS && !done; i++) {
+    const shots = slow ? SLOW_SHOTS : SHOTS;
+    for (let i = 0; i < shots && !done; i++) {
       const next = performance.now() + GAP_MS;
       const bitmap = await createImageBitmap(video);
       if (onShot) onShot(i + 1);
-      jobs.push(run({ type: "scan", view, bitmap }, [bitmap]).then(({ result, bitmap: back }) => {
+      const options = { ...(slow && { looks: TURNS[i % 2] }), ...(like && { like }) };
+      const job = i ? hint.then((h) => {
+        if (done) { bitmap.close(); throw new Error("skipped"); }
+        return run({ type: "scan", view, bitmap, options: { ...options, hint: h } }, [bitmap]);
+      }) : run({ type: "scan", view, bitmap, options }, [bitmap], found);
+      if (!i) job.then(() => found(null), () => found(null));                // never leave the others waiting
+      jobs.push(job.then(({ result, bitmap: back }) => {
         results[i] = result; pictures[i] = back;
         const got = results.filter(Boolean);
         if (!done && got.length >= 3 && LokBurst.enough(got)) { done = true; finish(); }
       }, (e) => { failed = e; }));
-      if (i < SHOTS - 1) do await nextFrame(video); while (performance.now() < next && !done);
+      if (i < shots - 1) do await nextFrame(video); while (performance.now() < next && !done);
     }
     await Promise.race([early, Promise.all(jobs)]);
     done = true;
@@ -80,6 +94,9 @@ const LokScanner = (() => {
     // pictures still waiting for a thread are not needed any more
     queue = queue.filter((q) => { if (q.job.type === "scan") { q.job.bitmap.close(); q.reject(new Error("skipped")); return false; } return true; });
     const r = LokBurst.combine(have.map((i) => results[i])), best = have[r.best];
+    const later = have.filter((i) => i).map((i) => results[i].ms);
+    if (later.length) pace = (slow ? 2 : 1) * Math.min(...later);           // both sizes would take about twice as long
+    if (r.ok && results[best].disc.free) like = results[best].disc.d / 60;
     const keep = pictures[best];
     Promise.allSettled(jobs).then(() => pictures.forEach((p) => p && p !== keep && p.close()));
     return { ...r, picture: keep, disc: results[best].disc, shots: have.length, ms: performance.now() - t0,
@@ -95,13 +112,15 @@ const LokScanner = (() => {
     const cols = ["#2f7fc8", "#c8302a", "#26282c", "#e2b98a"];
     for (let i = 0; i < 16; i++) dot(W / 2 + 62 * ((i % 4) - 1.5), H / 2 + 62 * ((i >> 2) - 1.5), 27, cols[(i * 7) % 4]);
     for (let i = 0; i < 6000; i++) { c.fillStyle = i % 2 ? "rgba(255,255,255,.12)" : "rgba(0,0,0,.12)"; c.fillRect((i * 7919) % W, (i * 104729) % H, 3, 3); }
-    for (let k = 0; k < 2; k++) {
+    const hint = Array.from({ length: 16 }, (_, i) => ({ x: W / 2 + 62 * ((i % 4) - 1.5), y: H / 2 + 62 * ((i >> 2) - 1.5), r: 27 }));
+    for (let k = 0; k < 3; k++) {
       await Promise.all(workers.map(async () => {
-        const bitmap = await createImageBitmap(cv);
-        (await run({ type: "scan", view: "hand", bitmap }, [bitmap])).bitmap.close();
+        const bitmap = await createImageBitmap(cv), { result, bitmap: back } = await run({ type: "scan", view: "hand", bitmap, options: k ? { hint } : {} }, [bitmap]);
+        back.close();
+        if (k === 2) pace = Math.max(pace, result.ms);
       }));
     }
   }
 
-  return { start, scan, warmUp, threads: () => workers.length };
+  return { start, scan, warmUp, threads: () => workers.length, pace: () => Math.round(pace) };
 })();

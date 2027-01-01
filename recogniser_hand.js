@@ -5,7 +5,8 @@
  * A small trained network (ends_net.js) finds the ends and their colours. It
  * knows ends of about 10 px radius, so:
  * 1. search: the middle of the picture at several sizes -> how large the ends
- *    are and where the bundle is
+ *    are and where the bundle is. This takes the longest, so only the first
+ *    picture of a burst does it (hint), starting with the size of last time (like)
  * 2. look: the bundle alone, at exactly the right size
  *
  * disc in the result is made up (120 mm across, a skewer is 4 mm): it gives the
@@ -19,7 +20,9 @@
   const { pool, cutOut, median, sharpness } = top._shared;
   const R = 10;                             // radius the network was trained for
   const SEARCH = [120, 71, 42, 25, 15];     // radii to look for, px of the camera picture; each step covers +-30 %
+  const MIDDLE = 0.88;                      // share of the width to search: a little more than the guide circle
   const LINK = 6;                           // ends of one bundle are at most this many radii apart
+  const PAD = 4.5;                          // look this many radii around what the search found
   const MAX_SIDE = 640;                     // largest picture for the network
   const LOOKS = [1, 1.22];                  // sizes for the second step; their answers are averaged
   const SEEN = 0.3;                         // below this it is nothing at all
@@ -83,24 +86,40 @@
     return best && best.g;
   }
 
+  /** The ends at the size that fits best, or null. like: radius of the last scan, if there was one. */
+  function search(cv, keep, bgr, like) {
+    const side = Math.round(MIDDLE * Math.min(bgr.cols, bgr.rows)), x0 = (bgr.cols - side) >> 1, y0 = (bgr.rows - side) >> 1;
+    const square = { x0, y0, x1: x0 + side, y1: y0 + side }, far = (r) => Math.abs(Math.log(r / like));
+    const sizes = like ? [...SEARCH].sort((a, b) => far(a) - far(b)) : SEARCH, last = SEARCH[SEARCH.length - 1];
+    let found = null, sum = 0;
+    for (const r of sizes) {
+      if (r === last && found && found.some((e) => e.there > 0.9)) continue;          // the smallest size takes the longest
+      const g = bundleOf(look(cv, keep, bgr, square, R / r).ends.filter((e) => e.there > 0.5 && e.fit < 0.45));
+      if (!g) continue;
+      const s = g.reduce((a, e) => a + e.there * (1 - e.fit), 0), fit = median(g.map((e) => e.fit));
+      if (s > sum) { found = g; sum = s; }
+      // ends of another size are not seen at all, so a clear find needs no comparison
+      const there = g.reduce((a, e) => a + e.there, 0) / g.length;
+      if (fit < 0.33 && (g.length > 3 ? there > 0.85 : like && r === sizes[0] && there > 0.95)) break;
+    }
+    return found;
+  }
+
+  /** options.hint: what the search in another picture of this burst found; options.onHint gets it when this picture is searched.
+   *  options.looks: sizes to look at; options.like: radius in the last scan. */
   function detect(cv, bgr, options = {}) {
     const keep = pool(), none = { disc: null, sticks: [], near: [], sharp: 0 };
     try {
-      // the guide circle is in the middle: only look there
-      const side = Math.min(bgr.cols, bgr.rows), x0 = (bgr.cols - side) >> 1, y0 = (bgr.rows - side) >> 1;
-      const square = { x0, y0, x1: x0 + side, y1: y0 + side };
-      let found = null, sum = 0;
-      for (const r of SEARCH) {
-        if (r === SEARCH[SEARCH.length - 1] && found && found.length > 2) break;      // the smallest size takes the longest
-        const g = bundleOf(look(cv, keep, bgr, square, R / r).ends.filter((e) => e.there > 0.5 && e.fit < 0.45));
-        const s = g ? g.reduce((a, e) => a + e.there * (1 - e.fit), 0) : 0;
-        if (s > sum) { found = g; sum = s; }
+      let found = options.hint;
+      if (!found) {
+        found = search(cv, keep, bgr, options.like);
+        if (options.onHint) options.onHint(found && found.map(({ x, y, r }) => ({ x, y, r })));
       }
       if (!found) return none;
       let r, looks;
       const around = (ends) => {
         r = median(ends.map((e) => e.r));
-        const pad = 6 * r, xs = ends.map((e) => e.x), ys = ends.map((e) => e.y);
+        const pad = PAD * r, xs = ends.map((e) => e.x), ys = ends.map((e) => e.y);
         const box = { x0: Math.max(0, Math.floor(Math.min(...xs) - pad)), x1: Math.min(bgr.cols, Math.ceil(Math.max(...xs) + pad)),
           y0: Math.max(0, Math.floor(Math.min(...ys) - pad)), y1: Math.min(bgr.rows, Math.ceil(Math.max(...ys) + pad)) };
         looks = (options.looks || LOOKS).map((k) => look(cv, keep, bgr, box, (k * R) / r));

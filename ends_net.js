@@ -13,7 +13,8 @@
   /** Weights and program into memory, once. */
   function prepare() {
     const memory = new WebAssembly.Memory({ initial: 64 }), weights = [];
-    const { exports: run } = new WebAssembly.Instance(new WebAssembly.Module(bytes(model.program)), { env: { m: memory } });
+    const fused = bytes(model.fused), code = WebAssembly.validate(fused) ? fused : bytes(model.program);      // the faster one where the browser knows it
+    const { exports: run } = new WebAssembly.Instance(new WebAssembly.Module(code), { env: { m: memory } });
     const whole = new Int16Array(bytes(model.weights).buffer), f = new Float32Array(memory.buffer);
     let at = 256, from = 0;                                  // in numbers; the first 1024 bytes hold the taps
     model.layers.forEach(([a, b, k], i) => {
