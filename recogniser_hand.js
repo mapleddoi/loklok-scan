@@ -27,6 +27,7 @@
   const LOOKS = [1, 1.22];                  // sizes for the second step; their answers are averaged
   const SEEN = 0.3;                         // below this it is nothing at all
   const THERE = 0.7, SHARE = 0.7;           // surer than this that it is an end / which colour it has: no "?"
+  const TWO = { area: 1.4, gap: 0.1, part: 0.15 };    // one end or two, half over each other? see split()
   const NAMES = ["", "b", "r", "k", "n"];
 
   function groups(items, limit) {
@@ -38,6 +39,21 @@
       out.push(g);
     }
     return out;
+  }
+
+  /** Does the say of an end's cells fall into two heaps? gap between them, part: share of the smaller one, ux, uy: direction. */
+  function heaps(e, x, y, sum) {
+    let a = 0, b = 0, g = 0;
+    for (const c of e) { const u = c.x - x, v = c.y - y; a += c.there * u * u; b += c.there * v * v; g += c.there * u * v; }
+    const turn = 0.5 * Math.atan2(2 * g, a - b), ux = Math.cos(turn), uy = Math.sin(turn), on = e.map((c) => (c.x - x) * ux + (c.y - y) * uy);
+    let lo = Math.min(...on), hi = Math.max(...on), part = 0;
+    for (let k = 0; k < 6; k++) {
+      let p = 0, n = 0, q = 0;
+      on.forEach((v, i) => { const t = e[i].there; if (v - lo < hi - v) { p += v * t; n += t; } else q += v * t; });
+      if (!n || sum - n < 1e-9) break;
+      lo = p / n; hi = q / (sum - n); part = Math.min(n, sum - n) / sum;
+    }
+    return { gap: hi - lo, part, ux, uy };
   }
 
   /** Answers of the network -> ends. Every 4 x 4 px on an end points at its middle and has a say. */
@@ -60,7 +76,8 @@
     return ends.map((e) => {
       const sum = e.reduce((a, c) => a + c.there, 0), mean = (f) => e.reduce((a, c) => a + c.there * f(c), 0) / sum;
       const share = [0, 1, 2, 3].map((i) => mean((c) => c.share[i])), all = share.reduce((a, b) => a + b, 0);
-      return { x: mean((c) => c.x), y: mean((c) => c.y), r: mean((c) => c.r), there: e[0].there, share: share.map((v) => v / all) };
+      const x = mean((c) => c.x), y = mean((c) => c.y);
+      return { x, y, r: mean((c) => c.r), there: e[0].there, share: share.map((v) => v / all), area: e.length, ...heaps(e, x, y, sum) };
     });
   }
 
@@ -71,7 +88,9 @@
     const w = Math.max(16, Math.round((w0 * f) / 4) * 4), h = Math.max(16, Math.round((h0 * f) / 4) * 4), work = keep(new cv.Mat());
     cv.resize(cutOut(cv, keep, pic, box.x0, box.y0, w0, h0), work, new cv.Size(w, h), 0, 0, f < 1 ? cv.INTER_AREA : cv.INTER_LINEAR);
     const fx = w / w0, fy = h / h0;
-    const ends = read(net.forward(work.data, w, h)).map((e) => ({ ...e, x: (e.x + 0.5) / fx - 0.5 + box.x0, y: (e.y + 0.5) / fy - 0.5 + box.y0, r: e.r / fx, fit: Math.abs(Math.log(e.r / R)) }));
+    const ends = read(net.forward(work.data, w, h)).map((e) => ({ ...e, x: (e.x + 0.5) / fx - 0.5 + box.x0, y: (e.y + 0.5) / fy - 0.5 + box.y0, r: e.r / fx, gap: e.gap / fx, fit: Math.abs(Math.log(e.r / R)) }));
+    const usual = median(ends.filter((e) => e.there > THERE).map((e) => e.area));
+    for (const e of ends) e.area /= usual || 1;
     return { ends, work };
   }
 
@@ -103,6 +122,18 @@
       if (fit < 0.33 && (g.length > 3 ? there > 0.85 : like && r === sizes[0] && there > 0.95)) break;
     }
     return found;
+  }
+
+  /** Two ends of one colour, one half over the other, can look like a single large one to the network. Its cells are then
+   *  too many and do not agree where the middle is. One of the two is certain, the other one gets a "?". */
+  function split(ends, r) {
+    for (const e of [...ends]) {
+      if (e.there < THERE || e.area < TWO.area || e.gap < TWO.gap * r || e.part < TWO.part) continue;
+      const at = (s) => ({ ...e, x: e.x + s * 0.45 * r * e.ux, y: e.y + s * 0.45 * r * e.uy, r }), two = [at(-1), at(1)];
+      if (two.some((t) => ends.some((o) => o !== e && o.there >= SEEN && Math.hypot(o.x - t.x, o.y - t.y) < 0.7 * r))) continue;
+      two[1].there = (THERE + 0.5) / 2; two[1].half = true;
+      ends.splice(ends.indexOf(e), 1, ...two);
+    }
   }
 
   /** options.hint: what the search in another picture of this burst found; options.onHint gets it when this picture is searched.
@@ -137,15 +168,18 @@
           const k = same.there / (same.there + e.there);
           same.x = k * same.x + (1 - k) * e.x; same.y = k * same.y + (1 - k) * e.y; same.r = k * same.r + (1 - k) * e.r;
           same.there += e.there; same.seen = i + 1;
+          if (e.gap > same.gap) { same.ux = e.ux; same.uy = e.uy; }
+          for (const q of ["area", "gap", "part"]) same[q] = (same[q] * i + e[q]) / (i + 1);
           e.share.forEach((v, c) => { same.share[c] += v * e.there; });
         }
       });
       for (const e of ends) { const all = e.share.reduce((a, b) => a + b, 0); e.share = e.share.map((v) => v / all); e.there /= looks.length; }
+      split(ends, r);
       const bundle = bundleOf(ends.filter((e) => e.there >= SEEN));
       if (!bundle) return none;
       const finish = (e) => {
         const best = Math.max(...e.share), cls = NAMES[1 + e.share.indexOf(best)], sure = e.there >= THERE && best >= SHARE;
-        return { x: e.x, y: e.y, r: e.r, cls: sure ? cls : "?", guess: cls, conf: Math.min(e.there, best), score: e.there };
+        return { x: e.x, y: e.y, r: e.r, cls: sure ? cls : "?", guess: cls, conf: Math.min(e.there, best), score: e.there, half: e.half };
       };
       bundle.sort((p, q) => Math.round(p.y / (2 * r)) - Math.round(q.y / (2 * r)) || p.x - q.x);
       const sticks = bundle.filter((e) => e.there >= 0.5).map(finish), near = bundle.filter((e) => e.there < 0.5).map(finish);
