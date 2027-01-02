@@ -21,13 +21,15 @@
   const R = 10;                             // radius the network was trained for
   const SEARCH = [120, 71, 42, 25, 15];     // radii to look for, px of the camera picture; each step covers +-30 %
   const MIDDLE = 0.88;                      // share of the width to search: a little more than the guide circle
-  const LINK = 6;                           // ends of one bundle are at most this many radii apart
+  const LINK = 8;                           // ends of one bundle are at most this many radii apart; 5.8 was seen
   const PAD = 4.5;                          // look this many radii around what the search found
   const MAX_SIDE = 640;                     // largest picture for the network
   const LOOKS = [1, 1.22];                  // sizes for the second step; their answers are averaged
+  const WEAK = 0.15;                        // in the first step: worth a closer look
   const SEEN = 0.3;                         // below this it is nothing at all
   const THERE = 0.7, SHARE = 0.7;           // surer than this that it is an end / which colour it has: no "?"
   const TWO = { area: 1.4, gap: 0.1, part: 0.15 };    // one end or two, half over each other? see split()
+  const RING = { one: 0.75, two: 1.2 };     // radii between two ends of one colour, see ring()
   const NAMES = ["", "b", "r", "k", "n"];
 
   function groups(items, limit) {
@@ -81,14 +83,18 @@
     });
   }
 
-  /** Runs the network on a part of the picture. box: {x0, y0, x1, y1}, f: its px per picture px. */
-  function look(cv, keep, pic, box, f) {
+  /** Runs the network on a part of the picture. box: {x0, y0, x1, y1}, f: its px per picture px.
+   *  how: {mirror: true} shows it to the network mirrored. */
+  function look(cv, keep, pic, box, f, how = {}) {
     const w0 = box.x1 - box.x0, h0 = box.y1 - box.y0;
     f = Math.min(f, MAX_SIDE / Math.max(w0, h0));
     const w = Math.max(16, Math.round((w0 * f) / 4) * 4), h = Math.max(16, Math.round((h0 * f) / 4) * 4), work = keep(new cv.Mat());
     cv.resize(cutOut(cv, keep, pic, box.x0, box.y0, w0, h0), work, new cv.Size(w, h), 0, 0, f < 1 ? cv.INTER_AREA : cv.INTER_LINEAR);
     const fx = w / w0, fy = h / h0;
-    const ends = read(net.forward(work.data, w, h)).map((e) => ({ ...e, x: (e.x + 0.5) / fx - 0.5 + box.x0, y: (e.y + 0.5) / fy - 0.5 + box.y0, r: e.r / fx, gap: e.gap / fx, fit: Math.abs(Math.log(e.r / R)) }));
+    let shown = work;
+    if (how.mirror) { shown = keep(new cv.Mat()); cv.flip(work, shown, 1); }
+    const back = (e) => (how.mirror ? { ...e, x: w - 1 - e.x, ux: -e.ux } : e);
+    const ends = read(net.forward(shown.data, w, h)).map(back).map((e) => ({ ...e, x: (e.x + 0.5) / fx - 0.5 + box.x0, y: (e.y + 0.5) / fy - 0.5 + box.y0, r: e.r / fx, gap: e.gap / fx, fit: Math.abs(Math.log(e.r / R)) }));
     const usual = median(ends.filter((e) => e.there > THERE).map((e) => e.area));
     for (const e of ends) e.area /= usual || 1;
     return { ends, work };
@@ -111,17 +117,21 @@
     const square = { x0, y0, x1: x0 + side, y1: y0 + side }, far = (r) => Math.abs(Math.log(r / like));
     const sizes = like ? [...SEARCH].sort((a, b) => far(a) - far(b)) : SEARCH, last = SEARCH[SEARCH.length - 1];
     let found = null, sum = 0;
+    // ends near the bundle it is not sure of: they have no say yet, but the second step has to look there too
+    const withWeak = () => found && [...found, ...found.seen.filter((e) => !found.includes(e) && e.there > WEAK && e.fit < 0.6
+      && found.some((o) => Math.hypot(o.x - e.x, o.y - e.y) < LINK * o.r)).map((e) => ({ ...e, weak: true }))];
     for (const r of sizes) {
-      if (r === last && found && found.some((e) => e.there > 0.9)) continue;          // the smallest size takes the longest
-      const g = bundleOf(look(cv, keep, bgr, square, R / r).ends.filter((e) => e.there > 0.5 && e.fit < 0.45));
+      // the smallest size takes the longest. But from afar a whole bundle can look like one huge end, so a few finds prove nothing
+      if (r === last && found && found.length > 7 && found.some((e) => e.there > 0.9)) continue;
+      const seen = look(cv, keep, bgr, square, R / r).ends, g = bundleOf(seen.filter((e) => e.there > 0.5 && e.fit < 0.45));
       if (!g) continue;
       const s = g.reduce((a, e) => a + e.there * (1 - e.fit), 0), fit = median(g.map((e) => e.fit));
-      if (s > sum) { found = g; sum = s; }
+      if (s > sum) { found = g; found.seen = seen; sum = s; }
       // ends of another size are not seen at all, so a clear find needs no comparison
       const there = g.reduce((a, e) => a + e.there, 0) / g.length;
-      if (fit < 0.33 && (g.length > 3 ? there > 0.85 : like && r === sizes[0] && there > 0.95)) break;
+      if (fit < 0.33 && g.length > 3 && there > 0.85) break;
     }
-    return found;
+    return withWeak();
   }
 
   /** Two ends of one colour, one half over the other, can look like a single large one to the network. Its cells are then
@@ -136,24 +146,36 @@
     }
   }
 
+  /** Where the paint came off, a band of the shaft right below an end looks like another end of the same colour.
+   *  Real ends are never as close as RING.one. Black bands also turn up a little further away: the less certain one gets a "?". */
+  function ring(ends, r) {
+    const colour = (e) => e.share.indexOf(Math.max(...e.share)), sorted = [...ends].sort((a, b) => b.there - a.there);
+    sorted.forEach((e, i) => {
+      const over = sorted.slice(0, i).filter((o) => o.there >= THERE && colour(o) === colour(e)).map((o) => Math.hypot(o.x - e.x, o.y - e.y) / r);
+      const d = Math.min(...over);
+      if (d < RING.one) e.there = 0;
+      else if (d < RING.two && NAMES[1 + colour(e)] === "k") e.there = Math.min(e.there, (THERE + 0.5) / 2);
+    });
+  }
+
   /** options.hint: what the search in another picture of this burst found; options.onHint gets it when this picture is searched.
-   *  options.looks: sizes to look at; options.like: radius in the last scan. */
+   *  options.looks: sizes to look at; options.how: see look(); options.like: radius in the last scan. */
   function detect(cv, bgr, options = {}) {
     const keep = pool(), none = { disc: null, sticks: [], near: [], sharp: 0 };
     try {
       let found = options.hint;
       if (!found) {
         found = search(cv, keep, bgr, options.like);
-        if (options.onHint) options.onHint(found && found.map(({ x, y, r }) => ({ x, y, r })));
+        if (options.onHint) options.onHint(found && found.map(({ x, y, r, weak }) => ({ x, y, r, weak })));
       }
       if (!found) return none;
       let r, looks;
       const around = (ends) => {
-        r = median(ends.map((e) => e.r));
+        r = median(ends.filter((e) => !e.weak).map((e) => e.r));
         const pad = PAD * r, xs = ends.map((e) => e.x), ys = ends.map((e) => e.y);
         const box = { x0: Math.max(0, Math.floor(Math.min(...xs) - pad)), x1: Math.min(bgr.cols, Math.ceil(Math.max(...xs) + pad)),
           y0: Math.max(0, Math.floor(Math.min(...ys) - pad)), y1: Math.min(bgr.rows, Math.ceil(Math.max(...ys) + pad)) };
-        looks = (options.looks || LOOKS).map((k) => look(cv, keep, bgr, box, (k * R) / r));
+        looks = (options.looks || LOOKS).map((k) => look(cv, keep, bgr, box, (k * R) / r, options.how));
       };
       around(found);
       // all ends together tell the size better than the search did: wrong by much, or more ends at the border -> again
@@ -175,6 +197,7 @@
       });
       for (const e of ends) { const all = e.share.reduce((a, b) => a + b, 0); e.share = e.share.map((v) => v / all); e.there /= looks.length; }
       split(ends, r);
+      ring(ends, r);
       const bundle = bundleOf(ends.filter((e) => e.there >= SEEN));
       if (!bundle) return none;
       const finish = (e) => {

@@ -5,13 +5,13 @@
  * checked against its SHA-256. The old version keeps running until the page says
  * "switch" (updates.js), and also stays when a download fails or is damaged. */
 "use strict";
-const VERSION = "1.5.2";
+const VERSION = "1.6.0";
 const FILES = {
-  "app.js": "0de6782ded327f4761b0a9f5b71e27f5555db628b134d581535a7af6408b6992",
+  "app.js": "4078cabb9029ba176373f440c8452fec7644995971e249ad7998ddce08ff1f24",
   "burst.js": "7c718e8db2a6cfe19bea2d78109f7f5417297267b88d13a01b879d0a91da6147",
   "camera.js": "7d9fbf5696737f750bc1a7bdfc8f2f9b75d7467e0c6ee7f704b1c885df0a3167",
   "circles.js": "073031df202515cc26361436f5ba49074831e58a3ad24c10a67f0e8243cd3e0f",
-  "ends_model.js": "e52e32c686e1d66c6d4560c977cec2a4a7edaf3f1a714deae0e322c624ca87fd",
+  "ends_model.js": "70ed12d91f9409fb21bdea7421b343cf9fc4bc116ea01fb0fb49909ffe53f466",
   "ends_net.js": "0eb79c76fc5fbf4f3697b2bab38f0039a8e310b6d7e07517b4d311c3c5f99dc8",
   "icons/icon-192.png": "bdd1417ef5caee5d51f1e5c8b2af8f2c7ee2f418bd0ef907b701c7c1a72d54fa",
   "icons/icon-512.png": "b7f26223553b93474e76a46bee03268a65cdd3aebc17a60ab5faec12dff1904d",
@@ -19,14 +19,14 @@ const FILES = {
   "index.html": "90bd928a88c4c5303fac5c723ec16b9c63cbf8105943ec3a414f5eb70747f6c0",
   "manifest.webmanifest": "9b47956ef2553b13e5ee4f90ed7fb812b71fda104ec6ba143e1e6a73070609da",
   "recogniser.js": "4204eeb7d7772e2ad57f40f12e2031f03b8ea7fa2f81484cc3b4e528e73f3be7",
-  "recogniser_hand.js": "cc9602e2b686572402b85ba31af53fc8c3f7c6ef3caec78098334bc7dd4f9e4e",
+  "recogniser_hand.js": "01a2da6f4b0e22c6f4139858ee5c04cb8eb695a21836df5f30b47c221a394915",
   "report.js": "ef9b3c025dba832cbdec004b289716889377fcaedec3fec09011131ff7bb3256",
-  "scanner.js": "494d78b1e9316460f69607b8ff307d84f9557d227619a77f06c4a3ef08f30ba7",
-  "style.css": "e9523766880514bf0b810bf0ee291f2ddfe7db4b6d7526748e63fc9a247ea0ef",
+  "scanner.js": "83280f2934738469f40e0992a588af132a6ddce8c8061ad26cafaa5af8fa2d57",
+  "style.css": "5026d250d23c20187b7c25fefc4b3e3a649949bf578bd5fa311b7f0cf605e6c5",
   "updates.js": "8d55a5dcf03e101cd05ce66da8eeb6652a5c4d7ee9302dbe6cad17ff2ea152c8",
   "vendor/opencv.js": "e6b90a03c5c7fe2a8f2afec574d7453b985576ed16a3587d0af17d5712197771",
   "vendor/opencv.wasm": "8e7b0a2f1fa7e2c319b249ccc121a69bf0cd5e415b7927abca0e961ccd5f4000",
-  "version.js": "e6a5b509c55189dbdd6bf2b4ceb1fc048d26e93717dee4e4bc6497a3285b517a",
+  "version.js": "e38d558621977d1dbd64096b5c9238cde5617303227b0ab3d5d0c7b16c23e83c",
   "worker.js": "c6467ffaeafc9b76ebc73fee1e1e76d3de478010fed56a93b4ae8a2ed2f5bdcb"
 };
 

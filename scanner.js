@@ -5,6 +5,9 @@ const LokScanner = (() => {
   const SLOW_MS = 250;                // a phone that needs longer than this per picture gets the lighter way
   const TURNS = [[1.22], [1]];        // ... one size per picture in turn instead of both in every picture,
   const SLOW_SHOTS = 4;               // ... and one picture per thread
+  // The pictures of a burst are nearly the same, so the network would make the same mistake in all of them.
+  // Shown mirrored now and then, its mistakes differ and the vote can settle some of them. Longer looks do not help
+  const HOW = [{}, { mirror: true }, { mirror: true }, {}, { mirror: true }];
   let workers = [], idle = [], queue = [], waiting = new Map(), nextId = 1, ready = null, pace = 0, like = 0;
 
   /** onHint: called once with what the search found, before the result is there. */
@@ -74,7 +77,7 @@ const LokScanner = (() => {
       const next = performance.now() + GAP_MS;
       const bitmap = await createImageBitmap(video);
       if (onShot) onShot(i + 1);
-      const options = { ...(slow && { looks: TURNS[i % 2] }), ...(like && { like }) };
+      const options = { how: HOW[i], ...(slow && { looks: TURNS[i % 2] }), ...(like && { like }) };
       const job = i ? hint.then((h) => {
         if (done) { bitmap.close(); throw new Error("skipped"); }
         return run({ type: "scan", view, bitmap, options: { ...options, hint: h } }, [bitmap]);

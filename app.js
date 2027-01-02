@@ -181,7 +181,7 @@ function refresh() {
   $("count").textContent = `${known} 支${n["?"] ? `\n＋${n["?"]} 支「?」` : ""}`;
   $("total").textContent = `RM ${rm(sum)}`;
   $("total").classList.toggle("open", n["?"] > 0);
-  fit([$("lines")]); fit([$("total")]);
+  fit([$("lines"), $("total")]);                                     // the same size, as the user wants it
   reportButton();
   $("unsure").hidden = !n["?"];
   $("unsure").textContent = `${n["?"]} 支「?」没算进总价\n点这里确认`;
