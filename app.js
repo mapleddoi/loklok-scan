@@ -175,13 +175,13 @@ function refresh() {
   $("lines").replaceChildren(...COLOURS.map((c) => {
     const row = document.createElement("div"), dot = document.createElement("i");
     dot.className = `dot c-${c}`; row.classList.toggle("zero", !n[c]);
-    row.append(dot, `${NAME[c]} ×${n[c]} = ${rm(n[c] * saved.prices[c])}`);
+    row.append(dot, `${NAME[c]} × ${n[c]}`);
     return row;
   }));
   $("count").textContent = `${known} 支${n["?"] ? `\n＋${n["?"]} 支「?」` : ""}`;
   $("total").textContent = `RM ${rm(sum)}`;
   $("total").classList.toggle("open", n["?"] > 0);
-  fit([...$("lines").children]); fit([$("total")]);
+  fit([$("lines")]); fit([$("total")]);
   reportButton();
   $("unsure").hidden = !n["?"];
   $("unsure").textContent = `${n["?"]} 支「?」没算进总价\n点这里确认`;
@@ -282,7 +282,7 @@ $("remove").onclick = () => finish(null);
 $("cancel").onclick = () => { $("sheet").hidden = true; };
 $("sheet").onclick = (e) => { if (e.target === $("sheet")) $("sheet").hidden = true; };
 $("unsure").onclick = () => choose(current.sticks.find((s) => s.cls === "?"), null, true);
-$("next").onclick = $("again").onclick = backToCamera;
+$("again").onclick = backToCamera;
 
 /** Saves the untouched picture to the phone's Download folder, with the counts in the
  *  name (the naming the test photos use); q = number of "?" nobody has settled yet. */
