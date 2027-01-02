@@ -18,10 +18,18 @@
   const APART_MM = 2.6;       // two end faces cannot be closer than this
   const BLURRED = 0.3;       // sharpness below this share of the best shot: drop it
   const SURE = 0.7;           // share of the shots that must agree on the colour
+  // Held in the hand, the shots are nearly the same, so agreeing means little: a sunlit side taken for an end twice and
+  // doubted twice was counted. What the network thinks on average over all shots tells more
+  const CLEAR = 0.7;          // so sure of the colour on average ...
+  const OTHER = 0.15;         // ... and no more than this for any other
+  const SIDE = { from: 2, to: 2.7 }; // mm. A "?" this far from a counted end of its colour is that skewer's own side: ends lie further apart, and an end is 4 mm wide
+  const GLARE = { end: 0.5, share: 0.3 };    // ends with this much of them washed out to white, in this share of the bundle: colours cannot be told
+  const BLUR = 0.3;           // rims softer than this (see rimOf() in recogniser_hand.js): not in focus
   const SEEN = 0.4;           // seen in fewer shots than this: ignore
   const NEAR_VOTE = 0.5;      // a near miss of the recogniser counts as half a vote
   const BESIDE_MM = 4.5;      // a skewer's own painted or bare side starts this close to its end
   const TWO_MM = 1.3;         // the recogniser for bundles in the hand tells two ends apart from here on ...
+  const TWO = { area: 1.3, gap: 0.12, part: 0.15 };    // the same question on average over the shots, see split() in recogniser_hand.js: single shots waver
   const TWICE = 0.4;          // ... and when it did so in this share of the shots, they are two, if only with a "?"
   const DOUBT = 0.4;          // never sure and on average below this: a gap or a bare side, not worth a "?". Blue ones are: they hide most
   const FREE = { apart: 2.2, beside: 2.2 };   // held in the hand, ends at different heights can cover each other a little
@@ -84,7 +92,7 @@
   }
 
   /** shots: results of the recogniser, in the order they were taken.
-   *  -> {ok, reason, best, used, sticks:[{x, y, r, cls, guess, votes}], agreed}
+   *  -> {ok, reason, best, used, sticks:[{x, y, r, cls, guess, votes}], agreed, glare: too bright for the colours, blur: not in focus}
    *  Positions are pixels of shots[best], the picture to show. */
   function combine(shots) {
     let seen = shots.map((s, i) => ({ s, i })).filter((t) => t.s && t.s.disc);
@@ -119,12 +127,15 @@
       const best = (v) => Object.keys(v).reduce((a, b) => (v[b] > v[a] ? b : a));
       const g = best(hints), cls = best(votes), same = hints[cls] - votes[cls];
       const others = t.obs.length - votes[cls] - same;
-      const sure = votes[cls] / n >= SEEN && (votes[cls] + NEAR_VOTE * same) / n >= SURE && others / n < 0.3;
+      const mean = (on) => t.obs.reduce((a, o) => a + (on(o) ? o.px.conf : 0), 0) / n;
+      const sure = votes[cls] / n >= SEEN && (free ? mean((o) => o.guess === cls) >= CLEAR && mean((o) => o.guess !== cls) < OTHER
+        : (votes[cls] + NEAR_VOTE * same) / n >= SURE && others / n < 0.3);
       const here = t.obs.find((o) => o.shot === top.i);
       return {
         x: here ? here.px.x : top.s.disc.cx + t.x * mm, y: here ? here.px.y : top.s.disc.cy + t.y * mm,
         r: here ? here.px.r : t.r * mm, cls: sure ? cls : "?", guess: sure ? cls : hints[g] ? g : null,
         votes: votes[cls], seen: t.obs.length, mx: t.x, my: t.y, shots: t.obs.map((o) => o.shot), at: t.obs, half: t.obs.some((o) => o.px.half),
+        pale: free && t.obs.reduce((a, o) => a + (o.px.white || 0), 0) / t.obs.length >= GLARE.end,
       };
     }).filter((t) => !free || t.votes || t.half || t.guess === "b" || t.at.reduce((a, o) => a + o.px.score, 0) / n >= DOUBT)
       .filter((t) => t.seen / n >= (t.half || t.votes || t.guess === "k" || t.guess === "b" ? SEEN : SURE));
@@ -144,14 +155,32 @@
       });
       if (!twin) keep.push(t);
     }
-    list = keep;
+    list = keep.filter((t) => !free || t.cls !== "?" || !keep.some((k) => {
+      const d = Math.hypot(k.mx - t.mx, k.my - t.my);
+      return k.cls !== "?" && k.cls === t.guess && d > SIDE.from && d < SIDE.to;
+    }));
+    // one end that looks like two in the average of the shots, though hardly any single shot was sure of it: the second one gets a "?"
+    if (free) for (const t of [...list]) {
+      const all = t.at.map((o) => o.px.two).filter(Boolean), mean = (i) => all.reduce((a, v) => a + v[i], 0) / all.length;
+      if (t.cls === "?" || all.length < 3 || mean(0) < TWO.area || mean(1) < TWO.gap || mean(2) < TWO.part) continue;
+      if (list.some((o) => o !== t && Math.hypot(o.mx - t.mx, o.my - t.my) < SIDE.to)) continue;      // the other one is known already
+      // where: a shot that did tell them apart knows, else along the line on which its cells fell into two heaps
+      const [, , , ux, uy] = all.reduce((a, v) => (v[1] > a[1] ? v : a)), far = (0.6 * t.r) / mm;      // the counted one stays where it is: it may be alone after all
+      const told = tracks.find((o) => o.obs.some((q) => q.px.half) && Math.hypot(o.x - t.mx, o.y - t.my) > far && Math.hypot(o.x - t.mx, o.y - t.my) < SIDE.to);
+      const dx = told ? told.x - t.mx : far * ux, dy = told ? told.y - t.my : far * uy;
+      list.push({ ...t, cls: "?", guess: t.cls, votes: 0, pale: false, x: t.x + dx * mm, y: t.y + dy * mm, mx: t.mx + dx, my: t.my + dy });
+    }
+    // A few white ones are bare ends in strong light. But when it is a good part of the bundle, a red one may be among them:
+    // on 27 01 02 two were taken for bare ones, and the network was sure of it. Washed-out blue ones it can still tell
+    const pale = list.filter((t) => t.pale), glare = pale.length > 1 && pale.length >= GLARE.share * list.length;
+    if (glare) for (const t of pale) if (t.guess !== "b") t.cls = "?";
     // reading order: rows from top to bottom, then left to right
     list.sort((a, b) => Math.round(a.my / 4) - Math.round(b.my / 4) || a.mx - b.mx);
 
     // stop early only when nothing is open: not even one hint of a skewer that was left out
     const agreed = list.every((t) => t.cls !== "?" && t.votes === n)
       && tracks.every((t) => t.obs.length > 1 || t.obs[0].cls === "?" && "nr".includes(t.obs[0].guess));
-    return { ok: true, best: top.i, used: n, agreed, sticks: list.map(({ mx, my, shots: _, at: __, half: ___, ...t }) => t) };
+    return { ok: true, best: top.i, used: n, agreed, glare, blur: free && top.s.rim < BLUR, sticks: list.map(({ mx, my, shots: _, at: __, half: ___, pale: ____, ...t }) => t) };
   }
 
   /** True when more shots would not add anything. */

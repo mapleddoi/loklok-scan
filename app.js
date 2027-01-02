@@ -7,7 +7,7 @@ const PAINT = { b: "#2f8fe6", r: "#e2362f", k: "#111111", n: "#ecc384", "?": "#f
 const FLANGE_MM = 120, IDLE_MS = 3 * 60 * 1000;
 
 // ---- remembered on this phone ------------------------------------------------
-const DEFAULTS = { prices: { b: 1.5, r: 3, k: 1, n: 2.5 }, lens: null, zoom: 3, torch: true };
+const DEFAULTS = { prices: { b: 1.5, r: 3, k: 1, n: 2.5 }, lens: null, zoom: 3, torch: true, ev: 0 };
 const saved = (() => {
   try { const s = JSON.parse(localStorage.getItem("lok")) || {}; return { ...DEFAULTS, ...s, prices: { ...DEFAULTS.prices, ...s.prices } }; } catch { return { ...DEFAULTS }; }
 })();
@@ -54,7 +54,7 @@ function startCamera() {
     ready();
     if (!navigator.mediaDevices) return stopWith("这个网址不能用镜头，要用 https 开头的网址。");
     try {
-      const info = await LokCamera.open({ deviceId: saved.lens, zoom: saved.zoom, torch: saved.torch });
+      const info = await LokCamera.open({ deviceId: saved.lens, zoom: saved.zoom, torch: saved.torch, ev: saved.ev });
       if (!info) return;
     } catch (e) { return stopWith(WHY[e.name] || `镜头打不开（${e.name}）。`); }
     LokCamera.info.kind === "usb" ? hint("USB 镜头：这一版还不能数，只能存照片") : hint("签头朝镜头，放进圈里");
@@ -109,6 +109,8 @@ new ResizeObserver(() => { layoutRing(); if (page === "result") drawPhoto(); }).
 new ResizeObserver(() => { if (page === "result") drawPhoto(); }).observe(document.querySelector("#result .stage"));
 LokCamera.video.addEventListener("resize", layoutRing);
 
+setInterval(() => { if (page === "camera" && !scanning && !document.hidden) LokCamera.adjust(); }, 400);
+
 /** Nobody used it for a while: light and camera off. */
 setInterval(() => {
   if (page !== "camera" || scanning || !LokCamera.info || document.hidden || Date.now() - lastTouch <= IDLE_MS) return;
@@ -142,6 +144,8 @@ $("shutter").onclick = async () => {
   try {
     const r = await LokScanner.scan(LokCamera.video, LokCamera.info.view);
     lastMs = r.ms;
+    r.camera = LokCamera.state();
+    if (LokCamera.info && LokCamera.info.exposure) { saved.ev = LokCamera.info.exposure.now; remember(); }      // tonight's light will be the same
     if (!r.ok) { r.picture.close(); toast("没看到签头，靠近一点再拍一次"); return; }
     current = r;
     current.first = r.sticks.map((s) => ({ ...s }));                 // what the app said before anybody corrected it
@@ -156,6 +160,9 @@ function showResult() {
   show("result");
   light(false);                                                      // cooler phone, longer battery
   if (navigator.vibrate) navigator.vibrate([20, 60, 20]);
+  const bad = current.blur ? "⚠ 没对到焦，照片糊了。\n签头放在圈的中间，等清楚了再重拍"
+    : current.glare ? `⚠ 太亮，签头白掉了，红和无色分不清。\n${saved.torch ? "拿远一点，或者先关灯，" : "避开直射的光，"}再重拍` : "";
+  $("warn").textContent = bad; $("warn").hidden = !bad;
   const few = current.used < 3 ? `⚠ 只有 ${current.used} 张够清楚，最好重拍 · ` : "";
   $("timing").textContent = `${few}用时 ${(current.ms / 1000).toFixed(1)} 秒 · 拍了 ${current.shots} 张`;
   refresh();
@@ -329,7 +336,7 @@ $("report").onclick = async () => {
     const photo = await jpeg(r.picture);
     r.sent = now;
     ({ state } = await LokReport.add(photo, { version: APP_VERSION, time: localTime(), phone: navigator.userAgent, screen: `${innerWidth}x${innerHeight}`,
-      video: `${v.videoWidth}x${v.videoHeight}`, zoom: saved.zoom, light: saved.torch, shots: r.shots, used: r.used, ms: Math.round(r.ms), each: r.each,
+      video: `${v.videoWidth}x${v.videoHeight}`, zoom: saved.zoom, light: saved.torch, camera: r.camera, shots: r.shots, used: r.used, ms: Math.round(r.ms), each: r.each,
       pace: LokScanner.pace(), threads: LokScanner.threads(), disc: r.disc, columns: "colour,guess,x,y,r", app: asText(r.first), user: now }));
   } catch (e) { console.error(e); r.sent = null; }
   r.sentState = state;

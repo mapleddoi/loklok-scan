@@ -23,12 +23,13 @@
   const MIDDLE = 0.88;                      // share of the width to search: a little more than the guide circle
   const LINK = 8;                           // ends of one bundle are at most this many radii apart; 5.8 was seen
   const PAD = 4.5;                          // look this many radii around what the search found
+  const EDGE = 2.5;                         // ends closer to the border of that part than this many radii: look at a larger part
   const MAX_SIDE = 640;                     // largest picture for the network
   const LOOKS = [1, 1.22];                  // sizes for the second step; their answers are averaged
   const WEAK = 0.15;                        // in the first step: worth a closer look
   const SEEN = 0.3;                         // below this it is nothing at all
   const THERE = 0.7, SHARE = 0.7;           // surer than this that it is an end / which colour it has: no "?"
-  const TWO = { area: 1.4, gap: 0.1, part: 0.15 };    // one end or two, half over each other? see split()
+  const TWO = { area: 1.4, gap: 0.1, part: 0.15 };    // one end or two, half over each other? see split(). A burst tells better: burst.js
   const RING = { one: 0.75, two: 1.2 };     // radii between two ends of one colour, see ring()
   const NAMES = ["", "b", "r", "k", "n"];
 
@@ -97,7 +98,7 @@
     const ends = read(net.forward(shown.data, w, h)).map(back).map((e) => ({ ...e, x: (e.x + 0.5) / fx - 0.5 + box.x0, y: (e.y + 0.5) / fy - 0.5 + box.y0, r: e.r / fx, gap: e.gap / fx, fit: Math.abs(Math.log(e.r / R)) }));
     const usual = median(ends.filter((e) => e.there > THERE).map((e) => e.area));
     for (const e of ends) e.area /= usual || 1;
-    return { ends, work };
+    return { ends, work, at: (e) => [(e.x + 0.5 - box.x0) * fx - 0.5, (e.y + 0.5 - box.y0) * fy - 0.5, e.r * fx] };
   }
 
   /** The bundle: the group of about equally large ends the network is surest of. */
@@ -115,14 +116,12 @@
   function search(cv, keep, bgr, like) {
     const side = Math.round(MIDDLE * Math.min(bgr.cols, bgr.rows)), x0 = (bgr.cols - side) >> 1, y0 = (bgr.rows - side) >> 1;
     const square = { x0, y0, x1: x0 + side, y1: y0 + side }, far = (r) => Math.abs(Math.log(r / like));
-    const sizes = like ? [...SEARCH].sort((a, b) => far(a) - far(b)) : SEARCH, last = SEARCH[SEARCH.length - 1];
+    const sizes = like ? [...SEARCH].sort((a, b) => far(a) - far(b)) : SEARCH;
     let found = null, sum = 0;
     // ends near the bundle it is not sure of: they have no say yet, but the second step has to look there too
     const withWeak = () => found && [...found, ...found.seen.filter((e) => !found.includes(e) && e.there > WEAK && e.fit < 0.6
       && found.some((o) => Math.hypot(o.x - e.x, o.y - e.y) < LINK * o.r)).map((e) => ({ ...e, weak: true }))];
     for (const r of sizes) {
-      // the smallest size takes the longest. But from afar a whole bundle can look like one huge end, so a few finds prove nothing
-      if (r === last && found && found.length > 7 && found.some((e) => e.there > 0.9)) continue;
       const seen = look(cv, keep, bgr, square, R / r).ends, g = bundleOf(seen.filter((e) => e.there > 0.5 && e.fit < 0.45));
       if (!g) continue;
       const s = g.reduce((a, e) => a + e.there * (1 - e.fit), 0), fit = median(g.map((e) => e.fit));
@@ -158,6 +157,35 @@
     });
   }
 
+  /** Share of an end that is plain white: the picture is too bright there and the colour is lost. */
+  function washedOut(bgr, e) {
+    const { data, cols, rows } = bgr, step = bgr.step[0], n = 4, d = (0.7 * e.r) / n;
+    let all = 0, white = 0;
+    for (let i = -n; i <= n; i++) for (let j = -n; j <= n; j++) {
+      const x = Math.round(e.x + j * d), y = Math.round(e.y + i * d), p = y * step + 3 * x;
+      if (i * i + j * j > n * n || x < 0 || y < 0 || x >= cols || y >= rows) continue;
+      all++;
+      if (Math.min(data[p], data[p + 1], data[p + 2]) >= 245) white++;
+    }
+    return all ? white / all : 0;
+  }
+
+  /** How suddenly the brightness changes at the rim of the ends: about 0.3 in focus, half of it when the camera focused on the floor. */
+  function rimOf(gray, ends) {
+    const { data, cols, rows } = gray, px = (x, y) => data[Math.min(rows - 1, Math.max(0, y)) * cols + Math.min(cols - 1, Math.max(0, x))];
+    const at = (x, y) => { const i = Math.floor(x), j = Math.floor(y), u = x - i, v = y - j; return (1 - v) * ((1 - u) * px(i, j) + u * px(i + 1, j)) + v * ((1 - u) * px(i, j + 1) + u * px(i + 1, j + 1)); };
+    return median(ends.map(([x, y, r]) => median(Array.from({ length: 16 }, (_, k) => {
+      const c = Math.cos((k * Math.PI) / 8), s = Math.sin((k * Math.PI) / 8);
+      let last = null, step = 0, lo = 255, hi = 0;
+      for (let t = 0.5; t < 1.6; t += 0.1) {
+        const v = at(x + t * r * c, y + t * r * s);
+        if (last !== null) step = Math.max(step, Math.abs(v - last));
+        last = v; lo = Math.min(lo, v); hi = Math.max(hi, v);
+      }
+      return step / Math.max(20, hi - lo);
+    }))));
+  }
+
   /** options.hint: what the search in another picture of this burst found; options.onHint gets it when this picture is searched.
    *  options.looks: sizes to look at; options.how: see look(); options.like: radius in the last scan. */
   function detect(cv, bgr, options = {}) {
@@ -169,18 +197,24 @@
         if (options.onHint) options.onHint(found && found.map(({ x, y, r, weak }) => ({ x, y, r, weak })));
       }
       if (!found) return none;
-      let r, looks;
+      let r, looks, box;
       const around = (ends) => {
         r = median(ends.filter((e) => !e.weak).map((e) => e.r));
         const pad = PAD * r, xs = ends.map((e) => e.x), ys = ends.map((e) => e.y);
-        const box = { x0: Math.max(0, Math.floor(Math.min(...xs) - pad)), x1: Math.min(bgr.cols, Math.ceil(Math.max(...xs) + pad)),
+        box = { x0: Math.max(0, Math.floor(Math.min(...xs) - pad)), x1: Math.min(bgr.cols, Math.ceil(Math.max(...xs) + pad)),
           y0: Math.max(0, Math.floor(Math.min(...ys) - pad)), y1: Math.min(bgr.rows, Math.ceil(Math.max(...ys) + pad)) };
         looks = (options.looks || LOOKS).map((k) => look(cv, keep, bgr, box, (k * R) / r, options.how));
       };
       around(found);
-      // all ends together tell the size better than the search did: wrong by much, or more ends at the border -> again
-      const better = bundleOf(looks[0].ends.filter((e) => e.there > 0.5));
-      if (better && Math.abs(Math.log(median(better.map((e) => e.r)) / r)) > 0.14) around(better);
+      // All ends together tell the size better than the search did: wrong by much -> again. Ends close to the border of the
+      // part looked at: there may be more of them outside (half of 169 was once left out like that) -> again, a larger part
+      const cut = (e) => (box.x0 > 0 && e.x - box.x0 < EDGE * r) || (box.x1 < bgr.cols && box.x1 - e.x < EDGE * r)
+        || (box.y0 > 0 && e.y - box.y0 < EDGE * r) || (box.y1 < bgr.rows && box.y1 - e.y < EDGE * r);
+      for (let k = 0; k < 5; k++) {
+        const better = bundleOf(looks[0].ends.filter((e) => e.there > 0.5));
+        if (!better || !((k === 0 && Math.abs(Math.log(median(better.map((e) => e.r)) / r)) > 0.14) || better.some(cut))) break;
+        around(better);
+      }
       // the same end in every look: average of the answers, a missing one counts as nothing
       const ends = [];
       looks.forEach(({ ends: list }, i) => {
@@ -202,14 +236,14 @@
       if (!bundle) return none;
       const finish = (e) => {
         const best = Math.max(...e.share), cls = NAMES[1 + e.share.indexOf(best)], sure = e.there >= THERE && best >= SHARE;
-        return { x: e.x, y: e.y, r: e.r, cls: sure ? cls : "?", guess: cls, conf: Math.min(e.there, best), score: e.there, half: e.half };
+        return { x: e.x, y: e.y, r: e.r, cls: sure ? cls : "?", guess: cls, conf: Math.min(e.there, best), score: e.there, half: e.half, two: [e.area, e.gap / r, e.part, e.ux, e.uy], white: washedOut(bgr, e) };
       };
       bundle.sort((p, q) => Math.round(p.y / (2 * r)) - Math.round(q.y / (2 * r)) || p.x - q.x);
       const sticks = bundle.filter((e) => e.there >= 0.5).map(finish), near = bundle.filter((e) => e.there < 0.5).map(finish);
       if (!sticks.length) return none;
       const mid = (v) => (Math.min(...v) + Math.max(...v)) / 2, gray = keep(new cv.Mat());
       cv.cvtColor(looks[0].work, gray, cv.COLOR_BGR2GRAY);
-      return { disc: { cx: mid(sticks.map((t) => t.x)), cy: mid(sticks.map((t) => t.y)), d: 60 * median(sticks.map((t) => t.r)), free: true }, sticks, near, sharp: sharpness(cv, keep, gray) };
+      return { disc: { cx: mid(sticks.map((t) => t.x)), cy: mid(sticks.map((t) => t.y)), d: 60 * median(sticks.map((t) => t.r)), free: true }, sticks, near, rim: rimOf(gray, [...sticks].sort((a, b) => b.score - a.score).slice(0, 30).map(looks[0].at)), sharp: sharpness(cv, keep, gray) };
     } finally { keep.free(); }
   }
 
