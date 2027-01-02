@@ -59,12 +59,12 @@ button:focus-visible, input:focus-visible { outline: 3px solid var(--ask); outli
 .lines div { display: flex; align-items: center; gap: .14em; white-space: nowrap; word-spacing: -.14em; }
 .lines .zero { opacity: .45; }
 .dot { width: .62em; height: .62em; border-radius: 50%; border: 2px solid #fff; flex: none; }
-.total { display: flex; justify-content: space-between; align-items: center; gap: 10px; line-height: 1.05; }
-.total span { white-space: pre; flex: none; font-size: 21px; line-height: 1.25; color: var(--quiet); }
-.total strong { flex: 1; min-width: 0; text-align: right; font-size: clamp(20px, 7vw, 42px); font-variant-numeric: tabular-nums; white-space: nowrap; letter-spacing: -.02em; }
-.total strong.open { color: var(--ask); }
+.row { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.row span { white-space: pre; flex: none; font-size: 21px; line-height: 1.25; color: var(--quiet); }
+.again { min-width: 128px; font-size: clamp(20px, 7vw, 42px); line-height: 1.2; }
+.total { text-align: center; line-height: 64px; font-size: 34px; font-variant-numeric: tabular-nums; white-space: nowrap; background: var(--panel); border-radius: 16px; }
+.total.open { color: var(--ask); }
 .timing { font-size: 14px; color: var(--quiet); }
-.again { min-height: 84px; font-size: 34px; }
 
 /* choose a colour */
 .sheet { position: fixed; inset: 0; background: rgba(0, 0, 0, .6); display: flex; align-items: flex-end; z-index: 5; }
